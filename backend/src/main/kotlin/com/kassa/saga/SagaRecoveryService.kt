@@ -1,10 +1,12 @@
 package com.kassa.saga
 
 import com.kassa.order.repository.OrderRepository
+import com.kassa.saga.domain.SagaInstance
 import com.kassa.saga.domain.SagaStatus
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.util.UUID
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 
@@ -29,8 +31,7 @@ class SagaRecoveryService(
             val last = recorder.stepsOf(instance.id!!).lastOrNull()
 
             if (last != null && last.attemptCount >= MAX_ATTEMPTS) {
-                recorder.giveUp(instance)
-                log.error("사가 재시도 상한: {} {}", instance.orderNo, last.stepName)
+                stop(instance, last.stepName)
                 continue
             }
 
@@ -42,6 +43,23 @@ class SagaRecoveryService(
             }
         }
         return stuck.size
+    }
+
+    // 재시도 상한에 닿은 사가 멈춤. 다른 실행이 임대 중이면 건너뜀
+    private fun stop(instance: SagaInstance, stepName: String) {
+        val leaseToken = UUID.randomUUID().toString()
+        val held = recorder.acquire(instance, leaseToken) ?: return
+
+        try {
+            if (held.status != SagaStatus.RUNNING) {
+                return
+            }
+
+            recorder.giveUp(held)
+            log.error("사가 재시도 상한: {} {}", held.orderNo, stepName)
+        } finally {
+            recorder.release(held, leaseToken)
+        }
     }
 
     companion object {
