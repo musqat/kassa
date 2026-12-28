@@ -9,6 +9,7 @@ import com.kassa.payment.dto.ConfirmPaymentResponse
 import com.kassa.payment.gateway.GatewayException
 import com.kassa.payment.gateway.GatewayTimeoutException
 import com.kassa.saga.OrderSagaOrchestrator
+import com.kassa.saga.SagaBusyException
 import io.swagger.v3.oas.annotations.Operation
 import io.swagger.v3.oas.annotations.security.SecurityRequirement
 import io.swagger.v3.oas.annotations.tags.Tag
@@ -35,7 +36,7 @@ class PaymentController(
 
     @Operation(
         summary = "결제 승인",
-        description = "대행사 승인을 걸고 주문을 확정한다. 응답이 없으면 202, 거절이면 409, 남의 주문번호는 404",
+        description = "대행사 승인을 걸고 주문을 확정한다. 응답이 없거나 같은 주문을 처리하는 중이면 202, 거절이면 409, 남의 주문번호는 404",
     )
     @PostMapping("/confirm")
     fun confirm(
@@ -50,6 +51,9 @@ class PaymentController(
         } catch (e: GatewayTimeoutException) {
             // 승인 여부를 모르는 것이지 실패한 게 아니다. 확인 스케줄러가 결과를 정한다
             log.warn("승인 결과를 모른다: {}", request.orderNo, e)
+            true
+        } catch (e: SagaBusyException) {
+            log.info("같은 주문을 처리하는 중: {}", request.orderNo)
             true
         } catch (e: GatewayException) {
             log.warn("대행사 거절: {} {}", request.orderNo, e.code)

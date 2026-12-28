@@ -11,6 +11,7 @@ import com.kassa.saga.domain.StepStatus
 import com.kassa.saga.domain.SagaStep
 import com.kassa.saga.step.ApprovePaymentStep
 import com.kassa.saga.step.ConfirmOrderStep
+import java.util.UUID
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
 
@@ -35,8 +36,24 @@ class OrderSagaOrchestrator(
         orderRepository.findByOrderNoAndUserId(orderNo, userId)
             ?: throw BusinessException(ErrorCode.ORDER_NOT_FOUND)
 
-        val instance = recorder.startOrFind(orderNo)
+        // 같은 주문의 사가는 임대를 잡은 실행 하나만 진행
+        val leaseToken = UUID.randomUUID().toString()
+        val instance = recorder.acquire(recorder.startOrFind(orderNo), leaseToken)
+            ?: throw SagaBusyException(orderNo)
 
+        try {
+            run(orderNo, userId, approvalToken, instance)
+        } finally {
+            recorder.release(instance, leaseToken)
+        }
+    }
+
+    private fun run(
+        orderNo: String,
+        userId: Long,
+        approvalToken: String?,
+        instance: SagaInstance,
+    ) {
         // 끝난 사가는 다시 돌지 않는다. SagaStep 을 또 실행하면 결제가 두 건 된다
         if (instance.status == SagaStatus.COMPLETED) {
             return
@@ -119,3 +136,6 @@ class OrderSagaOrchestrator(
         },
     )
 }
+
+/** 같은 주문의 사가를 다른 실행이 처리 중 */
+class SagaBusyException(orderNo: String) : RuntimeException("다른 실행이 처리 중인 사가입니다: $orderNo")

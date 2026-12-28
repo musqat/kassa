@@ -4,6 +4,9 @@ import java.time.Clock
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Profile
 import org.springframework.stereotype.Component
@@ -47,6 +50,11 @@ class FakePaymentGateway(private val clock: Clock) : PaymentGateway {
     @Volatile
     var preRegisterFails: Boolean = false
 
+    private val held = AtomicReference<Hold?>(null)
+
+    /** 풀어 줄 때까지 붙잡을 다음 승인. 동시 승인 재현용 */
+    fun holdNextConfirm(): Hold = Hold().also { held.set(it) }
+
     /** 주문번호별 결제 금액 저장 */
     override fun preRegister(orderNo: String, amount: Long) {
         if (preRegisterFails) {
@@ -63,6 +71,8 @@ class FakePaymentGateway(private val clock: Clock) : PaymentGateway {
         idempotencyKey: String,
         approvalToken: String?,
     ): GatewayPayment {
+        held.getAndSet(null)?.pass()
+
         // 같은 키로 다시 오면 처리하지 않고 먼저 준 답을 그대로 준다
         byKey[idempotencyKey]?.let { return it }
 
@@ -129,6 +139,7 @@ class FakePaymentGateway(private val clock: Clock) : PaymentGateway {
         amountOverride = null
         cancelFailCount = 0
         preRegisterFails = false
+        held.getAndSet(null)?.release()
     }
 
     /** 대행사 쪽에만 결제 생성. 기록 대조 테스트용 */
@@ -145,4 +156,21 @@ class FakePaymentGateway(private val clock: Clock) : PaymentGateway {
         status = GatewayStatus.PAID,
         approvedAt = at,
     )
+
+    /** 붙잡힌 승인 하나 */
+    class Hold {
+        private val entered = CountDownLatch(1)
+        private val released = CountDownLatch(1)
+
+        fun awaitEntered() {
+            check(entered.await(5, TimeUnit.SECONDS)) { "승인이 들어오지 않았습니다" }
+        }
+
+        fun release() = released.countDown()
+
+        internal fun pass() {
+            entered.countDown()
+            released.await(5, TimeUnit.SECONDS)
+        }
+    }
 }
