@@ -6,6 +6,7 @@ import com.kassa.saga.domain.SagaStep
 import com.kassa.saga.repository.SagaInstanceRepository
 import com.kassa.saga.repository.SagaStepRepository
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import org.springframework.data.domain.Limit
@@ -25,12 +26,26 @@ class SagaRecorder(
     // 사가 확보. 주문번호당 하나
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     fun startOrFind(orderNo: String): SagaInstance {
-        val found  = instanceRepository.findByOrderNo(orderNo)
-        if (found  != null){
-            return found
+        instanceRepository.insertIfAbsent(SAGA_TYPE, orderNo, Instant.now(clock))
+        return instanceRepository.findByOrderNo(orderNo)!!
+    }
+
+    // 실행 임대 확보. 잡으면 최신 상태로 다시 읽은 사가, 다른 실행이 잡고 있으면 null
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    fun acquire(instance: SagaInstance, token: String): SagaInstance? {
+        val now = Instant.now(clock)
+        val taken = instanceRepository.acquireLease(instance.id!!, token, now.plus(LEASE), now)
+        if (taken == 0) {
+            return null
         }
 
-        return instanceRepository.save(SagaInstance(SAGA_TYPE, orderNo))
+        return instanceRepository.findById(instance.id!!).get()
+    }
+
+    // 실행 임대 반납
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    fun release(instance: SagaInstance, token: String) {
+        instanceRepository.releaseLease(instance.id!!, token)
     }
 
     // SagaStep 실행 직전에 시도 횟수와 멱등키 저장
@@ -124,5 +139,8 @@ class SagaRecorder(
 
     companion object {
         const val SAGA_TYPE = "ORDER_PAYMENT"
+
+        // 실행 임대 기한. 한 실행의 대행사 호출 제한 시간 합보다 긴 값
+        val LEASE: Duration = Duration.ofMinutes(2)
     }
 }

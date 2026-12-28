@@ -243,6 +243,32 @@ class SagaCompensationTest : IntegrationTest() {
     }
 
     @Test
+    fun `다른 실행이 잡고 있는 사가는 재시도 상한이어도 복구가 멈춤으로 바꾸지 않는다`() {
+        gateway.nextResult = FakePaymentGateway.Outcome.TIMEOUT
+        val orderNo = placeOrder()
+        confirm(orderNo).andExpect { status { isAccepted() } }
+
+        repeat(SagaRecoveryService.MAX_ATTEMPTS - 1) {
+            clock.advance(Duration.ofMinutes(11))
+            recoveryService.recoverStuck(Duration.ofMinutes(10))
+        }
+
+        // 상한에 닿은 사가를 다른 실행이 잡고 있음
+        clock.advance(Duration.ofMinutes(11))
+        val instance = instanceRepository.findByOrderNo(orderNo)!!
+        recorder.acquire(instance, "other-run")
+        recoveryService.recoverStuck(Duration.ofMinutes(10))
+
+        assertThat(instanceRepository.findByOrderNo(orderNo)!!.status).isEqualTo(SagaStatus.RUNNING)
+
+        recorder.release(instance, "other-run")
+        clock.advance(Duration.ofMinutes(11))
+        recoveryService.recoverStuck(Duration.ofMinutes(10))
+
+        assertThat(instanceRepository.findByOrderNo(orderNo)!!.status).isEqualTo(SagaStatus.NEEDS_ATTENTION)
+    }
+
+    @Test
     fun `사가가 시작된 주문은 만료되지 않는다`() {
         val orderNo = placeOrder()
         recorder.startOrFind(orderNo)
