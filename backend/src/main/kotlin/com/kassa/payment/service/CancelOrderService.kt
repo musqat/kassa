@@ -33,8 +33,9 @@ class CancelOrderService(
         val order = orderRepository.findByOrderNoAndUserId(orderNo, userId)
             ?: throw BusinessException(ErrorCode.ORDER_NOT_FOUND)
 
-        // 승인 결과를 모르는 주문은 닫지 않는다
-        if (order.status == OrderStatus.PENDING && paymentRepository.findByOrderIdAndStatus(order.id!!, PaymentStatus.REQUESTED) != null) {
+        // 승인 결과를 모르거나 승인만 되고 주문 확정 전인 주문은 닫지 않는다
+        val unsettled = listOf(PaymentStatus.REQUESTED, PaymentStatus.PAID)
+        if (order.status == OrderStatus.PENDING && paymentRepository.existsByOrderIdAndStatusIn(order.id!!, unsettled)) {
             throw BusinessException(ErrorCode.PAYMENT_IN_PROGRESS)
         }
 

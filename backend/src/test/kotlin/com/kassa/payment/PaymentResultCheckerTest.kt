@@ -31,6 +31,7 @@ import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import java.time.Duration
 import java.time.Instant
@@ -215,5 +216,28 @@ class PaymentResultCheckerTest : IntegrationTest() {
         assertThat(instanceRepository.findByOrderNo(orderNo)!!.status).isEqualTo(SagaStatus.FAILED)
         assertThat(paymentOf(orderNo).status).isEqualTo(PaymentStatus.CANCELED)
         assertThat(gateway.getPayment(orderNo)!!.status).isEqualTo(GatewayStatus.CANCELED)
+    }
+
+    @Test
+    fun `승인이 확정됐는데 주문은 결제 전이면 취소를 막고 결제 확인 중으로 보인다`() {
+        val orderNo = placeOrder()
+        timeoutOnConfirm(orderNo)
+        gateway.plant(orderNo, 12_600, Instant.now())
+        clock.advance(Duration.ofMinutes(4))
+        checker.checkStale(staleAfter)
+
+        mockMvc.post("/api/orders/$orderNo/cancel") {
+            header("Authorization", "Bearer $token")
+        }.andExpect {
+            status { isConflict() }
+            jsonPath("$.code") { value("ORDER_006") }
+        }
+
+        mockMvc.get("/api/orders/$orderNo") {
+            header("Authorization", "Bearer $token")
+        }.andExpect {
+            jsonPath("$.status") { value("PENDING") }
+            jsonPath("$.paymentInProgress") { value(true) }
+        }
     }
 }

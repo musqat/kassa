@@ -19,6 +19,8 @@ interface PaymentRepository : JpaRepository<Payment, Long> {
 
     fun findByOrderIdAndStatus(orderId: Long, status: PaymentStatus): Payment?
 
+    fun existsByOrderIdAndStatusIn(orderId: Long, statuses: Collection<PaymentStatus>): Boolean
+
     // 잠그지 않는 상태별 조회
     fun findAllByStatusAndRequestedAtBefore(status: PaymentStatus, cutoff: Instant): List<Payment>
 
