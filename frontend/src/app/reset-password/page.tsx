@@ -61,7 +61,7 @@ function ResetPassword() {
         type="password"
         value={newPassword}
         onChange={setNewPassword}
-        hint="8~64자, 영문과 숫자를 모두 포함"
+        hint="8~64자, 영문·숫자·기호. 영문과 숫자를 모두 포함"
         autoComplete="new-password"
       />
       <FormError message={error} />

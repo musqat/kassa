@@ -103,7 +103,7 @@ export default function SignupPage() {
             type="password"
             value={password}
             onChange={setPassword}
-            hint="8~64자, 영문과 숫자를 모두 포함"
+            hint="8~64자, 영문·숫자·기호. 영문과 숫자를 모두 포함"
             autoComplete="new-password"
           />
           <Field label="이름" value={name} onChange={setName} autoComplete="name" />

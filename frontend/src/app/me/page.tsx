@@ -118,7 +118,7 @@ function PasswordSection() {
         type="password"
         value={newPassword}
         onChange={setNewPassword}
-        hint="바꾸면 모든 기기에서 로그아웃됩니다"
+        hint="8~64자, 영문·숫자·기호. 영문과 숫자를 모두 포함. 바꾸면 모든 기기에서 로그아웃됩니다"
         autoComplete="new-password"
       />
       <FormError message={error} />
