@@ -13,7 +13,7 @@ import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
 // 대조 결과를 보고 다시 돌리는 창구
-// 역할 구분(ROLE_ADMIN)이 아직 없어 로컬·테스트 프로파일에서만 빈이 올라온다
+// 로컬·테스트 프로파일에서만 빈이 올라온다
 @Tag(name = "결제 기록 대조")
 @RestController
 @RequestMapping("/api/admin/reconcile")

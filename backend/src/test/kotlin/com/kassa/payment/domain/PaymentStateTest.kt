@@ -11,22 +11,23 @@ class PaymentStateTest {
 
     private fun payment() = Payment(orderId = 1, amount = 21_900)
 
-    private fun paid() = payment().apply { approve("tx-1", "CARD", now) }
+    private fun paid() = payment().apply { approve("tx-1", "CARD", 21_900, now) }
 
     @Test
-    fun `승인하면 PAID 가 되고 승인 시각이 남는다`() {
+    fun `승인하면 PAID 가 되고 승인 시각과 승인 금액이 남는다`() {
         val payment = payment()
 
-        payment.approve("tx-1", "CARD", now)
+        payment.approve("tx-1", "CARD", 100, now)
 
         assertThat(payment.status).isEqualTo(PaymentStatus.PAID)
         assertThat(payment.transactionId).isEqualTo("tx-1")
         assertThat(payment.approvedAt).isEqualTo(now)
+        assertThat(payment.amount).isEqualTo(100)
     }
 
     @Test
     fun `이미 승인된 결제를 다시 승인하면 예외`() {
-        assertThatThrownBy { paid().approve("tx-2", "CARD", now) }
+        assertThatThrownBy { paid().approve("tx-2", "CARD", 21_900, now) }
             .isInstanceOf(IllegalStateException::class.java)
             .hasMessageContaining("PAID")
     }

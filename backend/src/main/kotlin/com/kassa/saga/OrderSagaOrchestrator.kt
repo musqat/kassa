@@ -77,7 +77,7 @@ class OrderSagaOrchestrator(
                 // 타임아웃은 결과를 모르니 되돌리지 않는다. 확인 스케줄러가 정한 뒤 복구가 잇는다
                 if (e is GatewayTimeoutException) throw e
 
-                compensate(orderNo, userId, approvalToken, instance)
+                compensate(orderNo, userId, approvalToken, instance, step)
 
                 if (instance.status == SagaStatus.FAILED) {
                     orderService.closeFailed(orderNo)
@@ -90,7 +90,7 @@ class OrderSagaOrchestrator(
         recorder.complete(instance)
     }
 
-    // 마친 SagaStep 을 역순으로 되돌린다(보상). 나중 단계가 앞 단계 결과에 기대고 있어서다
+    // 실패한 SagaStep 과 마친 SagaStep 을 역순으로 되돌린다(보상). 실패한 단계도 대행사에 남긴 것이 있으면 되돌림
     // 하나라도 못 되돌리면 뒤는 손대지 않고 NEEDS_ATTENTION 으로 멈춘다
     // 예외를 밖으로 던지지 않는다. 부른 쪽이 원래 예외를 던진다
     private fun compensate(
@@ -98,15 +98,19 @@ class OrderSagaOrchestrator(
         userId: Long,
         approvalToken: String?,
         instance: SagaInstance,
+        failed: SagaStep,
     ) {
         recorder.startCompensating(instance)
-        val doneSteps = recorder.stepsOf(instance.id!!).filter { it.status == StepStatus.DONE }
-        for (step in doneSteps.reversed()) {
+        val targets = recorder.stepsOf(instance.id!!)
+            .filter { it.status == StepStatus.DONE || it.id == failed.id }
+        for (step in targets.reversed()) {
             val handler = steps.first { it.name == step.stepName }
             val context = contextFor(orderNo, userId, approvalToken, instance, step)
             try {
                 handler.compensate(context)
-                recorder.stepCompensated(step)
+                if (step.status == StepStatus.DONE) {
+                    recorder.stepCompensated(step)
+                }
             } catch (e: Exception) {
                 log.warn("보상 실패: {} {}", orderNo, step.stepName, e)
                 recorder.needsAttention(instance)

@@ -164,7 +164,8 @@ class OrderService(
         // 취소된 주문도 결제 수단을 보여주려고 상태를 가리지 않고 마지막 결제를 읽는다
         val payments = paymentRepository.findAllByOrderIdOrderByIdDesc(order.id!!)
         val method = payments.firstOrNull { it.method != null }?.method
-        val inProgress = order.status == OrderStatus.PENDING && payments.any { it.status == PaymentStatus.REQUESTED }
+        val inProgress = order.status == OrderStatus.PENDING &&
+            payments.any { it.status == PaymentStatus.REQUESTED || it.status == PaymentStatus.PAID }
 
         return OrderResponse.of(order, maskPhone(phoneCipher.decrypt(order.phoneEnc)), method, inProgress)
     }

@@ -26,7 +26,7 @@ class PaymentResultRecorder(
     // 대행사가 승인한 것으로 확정
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     fun approve(payment: Payment, result: GatewayPayment) {
-        payment.approve(result.transactionId, result.method, Instant.now(clock))
+        payment.approve(result.transactionId, result.method, result.amount, Instant.now(clock))
         paymentRepository.save(payment)
     }
 

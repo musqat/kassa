@@ -156,6 +156,34 @@ class ReconcileTest : IntegrationTest() {
     }
 
     @Test
+    fun `승인 뒤 취소된 결제는 양쪽이 같으면 불일치가 없다`() {
+        val orderNo = paidOrder()
+        mockMvc.post("/api/orders/$orderNo/cancel") {
+            header("Authorization", "Bearer $token")
+        }.andExpect { status { isNoContent() } }
+
+        val found = reconcileService.reconcile(today)
+
+        assertThat(found).isEqualTo(0)
+        assertThat(diffRepository.findAll()).isEmpty()
+    }
+
+    @Test
+    fun `대행사에서만 취소된 결제는 STATUS_MISMATCH 이고 양쪽 값이 남는다`() {
+        val orderNo = paidOrder()
+        gateway.cancelPayment(orderNo, 12_600, "cancel-outside")
+
+        val found = reconcileService.reconcile(today)
+
+        assertThat(found).isEqualTo(1)
+
+        val diff = diffRepository.findAll().single()
+        assertThat(diff.kind).isEqualTo(DiffKind.STATUS_MISMATCH)
+        assertThat(diff.gatewaySide).contains("CANCELED")
+        assertThat(diff.localSide).contains("PAID")
+    }
+
+    @Test
     fun `같은 날을 두 번 대조해도 같은 건이 쌓이지 않는다`() {
         gateway.plant("20260929-NOORDER", 10_000, Instant.now())
 

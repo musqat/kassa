@@ -8,6 +8,8 @@ primary_region = "sin"
 [env]
   SPRING_PROFILES_ACTIVE = "prod"
   PAYMENT_GATEWAY = "toss"
+  # 공개 테스트 키는 남의 상점 거래가 섞여 나와서 기록 대조를 끔
+  APP_PAYMENT_RECONCILE_ENABLED = "false"
 
 [http_service]
   internal_port = 8080

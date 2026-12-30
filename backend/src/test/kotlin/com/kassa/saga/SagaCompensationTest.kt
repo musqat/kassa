@@ -12,6 +12,7 @@ import com.kassa.order.repository.OrderRepository
 import com.kassa.order.service.OrderService
 import com.kassa.payment.domain.PaymentStatus
 import com.kassa.payment.gateway.FakePaymentGateway
+import com.kassa.payment.gateway.GatewayStatus
 import com.kassa.payment.repository.PaymentRepository
 import com.kassa.saga.domain.SagaStatus
 import com.kassa.saga.domain.StepStatus
@@ -240,6 +241,43 @@ class SagaCompensationTest : IntegrationTest() {
         // 멈춘 사가는 다시 집지 않는다
         clock.advance(Duration.ofMinutes(11))
         assertThat(recoveryService.recoverStuck(Duration.ofMinutes(10))).isEqualTo(0)
+    }
+
+    @Test
+    fun `대행사가 다른 금액으로 승인하면 취소하고 주문을 닫는다`() {
+        val orderNo = placeOrder()
+        // 사전 등록을 비우고 승인 금액만 바꿈
+        gateway.reset()
+        gateway.amountOverride = 100
+
+        confirm(orderNo).andExpect {
+            status { isConflict() }
+            jsonPath("$.code") { value("PAY_001") }
+        }
+
+        assertThat(gateway.getPayment(orderNo)!!.status).isEqualTo(GatewayStatus.CANCELED)
+        val order = orderRepository.findByOrderNo(orderNo)!!
+        assertThat(order.status).isEqualTo(OrderStatus.FAILED)
+        assertThat(paymentRepository.findAllByOrderIdOrderByIdDesc(order.id!!).single().status)
+            .isEqualTo(PaymentStatus.CANCELED)
+        assertThat(productNow().reservedStock).isEqualTo(0)
+    }
+
+    @Test
+    fun `다른 금액으로 승인된 결제를 취소하지 못하면 NEEDS_ATTENTION 으로 멈춘다`() {
+        val orderNo = placeOrder()
+        gateway.reset()
+        gateway.amountOverride = 100
+        gateway.cancelFailCount = 99
+
+        confirm(orderNo)
+
+        assertThat(instanceRepository.findByOrderNo(orderNo)!!.status).isEqualTo(SagaStatus.NEEDS_ATTENTION)
+        assertThat(gateway.getPayment(orderNo)!!.status).isEqualTo(GatewayStatus.PAID)
+        val order = orderRepository.findByOrderNo(orderNo)!!
+        val payment = paymentRepository.findAllByOrderIdOrderByIdDesc(order.id!!).single()
+        assertThat(payment.status).isEqualTo(PaymentStatus.PAID)
+        assertThat(payment.amount).isEqualTo(100)
     }
 
     @Test

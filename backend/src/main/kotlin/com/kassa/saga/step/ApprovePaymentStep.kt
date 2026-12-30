@@ -2,6 +2,7 @@ package com.kassa.saga.step
 
 import com.kassa.common.error.BusinessException
 import com.kassa.common.error.ErrorCode
+import com.kassa.order.domain.Order
 import com.kassa.order.repository.OrderRepository
 import com.kassa.payment.domain.Payment
 import com.kassa.payment.domain.PaymentStatus
@@ -15,7 +16,10 @@ import com.kassa.saga.SagaStepHandler
 import java.time.Instant
 import java.time.Clock
 import java.util.UUID
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
+
+private val log = LoggerFactory.getLogger(ApprovePaymentStep::class.java)
 
 // 대행사 승인과 취소
 @Component
@@ -40,6 +44,7 @@ class ApprovePaymentStep(
         // 새로 만들면 한 주문에 PAID 가 둘이 되어 부분 유니크 인덱스에 걸린다
         val settled = paymentRepository.findByOrderIdAndStatus(order.id!!, PaymentStatus.PAID)
         if (settled != null) {
+            checkAmount(settled, order)
             return settled.id.toString()
         }
 
@@ -64,28 +69,28 @@ class ApprovePaymentStep(
             throw e
         }
 
-        // 사전 등록으로 한 번 막았지만 응답으로 다시 확인한다
-        if (result.amount != order.totalAmount) {
-            payment.fail("금액 불일치: ${order.totalAmount} != ${result.amount}")
-            paymentRepository.save(payment)
-            throw BusinessException(ErrorCode.PAYMENT_AMOUNT_MISMATCH)
-        }
-
-        payment.approve(result.transactionId, result.method, now)
+        payment.approve(result.transactionId, result.method, result.amount, now)
         paymentRepository.save(payment)
 
+        // 사전 등록으로 한 번 막았지만 응답으로 다시 확인한다
+        checkAmount(payment, order)
         return payment.id.toString()
     }
 
-    // 대행사 취소를 부르고 Payment 를 CANCELED 로
+    // 승인 금액이 주문 금액과 다르면 실패. 승인된 결제는 보상이 취소
+    private fun checkAmount(payment: Payment, order: Order) {
+        if (payment.amount != order.totalAmount) {
+            log.warn("승인 금액 불일치: {} {} != {}", order.orderNo, order.totalAmount, payment.amount)
+            throw BusinessException(ErrorCode.PAYMENT_AMOUNT_MISMATCH)
+        }
+    }
+
+    // 승인된 결제가 있으면 대행사 취소를 부르고 Payment 를 CANCELED 로
     override fun compensate(context: SagaContext) {
         val now = Instant.now(clock)
 
-        val paymentId = context.payloadOf(NAME) ?: return
-        val payment = paymentRepository.findById(paymentId.toLong()).orElse(null)
-        if (payment == null || payment.status != PaymentStatus.PAID) {
-            return
-        }
+        val order = orderRepository.findByOrderNoAndUserId(context.orderNo, context.userId) ?: return
+        val payment = paymentRepository.findByOrderIdAndStatus(order.id!!, PaymentStatus.PAID) ?: return
 
         // 호출 전에 저장해야 재시도에 같은 키를 보낸다
         val cancelKey = payment.startCancel(UUID.randomUUID().toString())
