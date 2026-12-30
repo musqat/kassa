@@ -8,8 +8,11 @@ import com.kassa.payment.gateway.GatewayStatus
 import com.kassa.payment.gateway.PaymentGateway
 import com.kassa.payment.repository.PaymentRepository
 import java.time.Clock
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -25,8 +28,28 @@ class ReconcileService(
     private val paymentRepository: PaymentRepository,
     private val orderRepository: OrderRepository,
     private val diffRepository: ReconcileDiffRepository,
+    private val runRepository: ReconcileRunRepository,
     private val clock: Clock,
 ) {
+
+    // 대조할 때가 지났는데 돌리지 않은 날짜를 오래된 날부터 대조. 리턴은 대조한 날짜 수
+    fun reconcileMissed(): Int {
+        val now = ZonedDateTime.ofInstant(Instant.now(clock), KST)
+        val latest = now.toLocalDate().minusDays(if (now.toLocalTime() >= READY_AT) 1 else 2)
+
+        var ran = 0
+        for (back in LOOKBACK_DAYS - 1 downTo 0) {
+            val targetDate = latest.minusDays(back.toLong())
+            if (runRepository.existsById(targetDate)) continue
+
+            val found = reconcile(targetDate)
+            runRepository.save(ReconcileRun(targetDate, found, Instant.now(clock)))
+            if (found > 0) log.warn("결제 기록 불일치 {}건: {}", found, targetDate)
+            ran++
+        }
+
+        return ran
+    }
 
     // 리턴은 불일치 건수
     // 자동으로 고치지 않는다. 돈이 걸린 자리를 배치가 임의로 맞추면 틀렸을 때 되돌릴 근거가 없다
@@ -112,5 +135,11 @@ class ReconcileService(
 
     companion object {
         val KST: ZoneId = ZoneId.of("Asia/Seoul")
+
+        // 전날 대조를 시작하는 서울 시각. 웹훅 재전송이 5.7시간까지 이어져 그 전에는 오는 중인 웹훅을 불일치로 잡음
+        val READY_AT: LocalTime = LocalTime.of(4, 30)
+
+        // 놓친 날짜를 찾는 범위
+        const val LOOKBACK_DAYS = 7
     }
 }
