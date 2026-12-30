@@ -3,6 +3,7 @@ package com.kassa.user.service
 import com.kassa.cart.repository.CartItemRepository
 import com.kassa.common.error.BusinessException
 import com.kassa.common.error.ErrorCode
+import com.kassa.order.repository.AddressRepository
 import com.kassa.user.domain.User
 import com.kassa.user.dto.SignupRequest
 import com.kassa.user.dto.UserResponse
@@ -23,6 +24,7 @@ class UserService(
     private val emailVerificationService: EmailVerificationService,
     private val emailTokenRepository: EmailTokenRepository,
     private val cartItemRepository: CartItemRepository,
+    private val addressRepository: AddressRepository,
     private val clock: Clock,
 ) {
 
@@ -85,33 +87,41 @@ class UserService(
     }
 
     /** 바꾸면 모든 기기의 토큰이 무효가 된다 */
-    @Transactional
+    @Transactional(noRollbackFor = [BusinessException::class])
     fun changePassword(userId: Long, currentPassword: String, newPassword: String) {
         val now = Instant.now(clock)
         val user = userRepository.findForUpdate(userId) ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
 
-        if (!passwordEncoder.matches(currentPassword, user.passwordHash)) {
-            throw BusinessException(ErrorCode.PASSWORD_MISMATCH)
-        }
+        checkPassword(user, currentPassword, now)
 
         user.changePassword(passwordEncoder.encode(newPassword)!!, now)
     }
 
     /** 비밀번호를 한 번 더 확인하고 개인정보를 지운다 */
-    @Transactional
+    @Transactional(noRollbackFor = [BusinessException::class])
     fun withdraw(userId: Long, password: String) {
         val now = Instant.now(clock)
 
         val user = userRepository.findForUpdate(userId) ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
 
-        if (!passwordEncoder.matches(password, user.passwordHash)) {
-            throw BusinessException(ErrorCode.PASSWORD_MISMATCH)
-        }
+        checkPassword(user, password, now)
 
         emailTokenRepository.deleteAllByUserId(userId)
         cartItemRepository.deleteAllByUserId(userId)
+        addressRepository.deleteAllByUserId(userId)
 
         user.withdraw(now)
+    }
+
+    // 틀린 횟수는 로그인과 같이 셈. 잠긴 동안은 맞는 비밀번호도 423
+    private fun checkPassword(user: User, password: String, now: Instant) {
+        if (user.isLocked(now)) throw BusinessException(ErrorCode.ACCOUNT_LOCKED)
+
+        if (!passwordEncoder.matches(password, user.passwordHash)) {
+            user.recordLoginFailure(now)
+            throw BusinessException(ErrorCode.PASSWORD_MISMATCH)
+        }
+        user.recordLoginSuccess()
     }
 
     // 회원이 없으면 401

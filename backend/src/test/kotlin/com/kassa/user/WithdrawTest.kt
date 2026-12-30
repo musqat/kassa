@@ -1,6 +1,8 @@
 package com.kassa.user
 
 import com.kassa.cart.repository.CartItemRepository
+import com.kassa.order.domain.Address
+import com.kassa.order.domain.ShippingInfo
 import com.kassa.order.repository.AddressRepository
 import com.kassa.order.repository.OrderRepository
 import com.kassa.catalog.domain.Category
@@ -190,5 +192,16 @@ class WithdrawTest : IntegrationTest() {
         withdraw(token)
 
         assertThat(cartItemRepository.count()).isEqualTo(0L)
+    }
+
+    @Test
+    fun `탈퇴하면 저장한 배송지도 지워진다`() {
+        signUpAndVerify()
+        val userId = userRepository.findByEmail(email)!!.id!!
+        addressRepository.save(Address(userId, ShippingInfo("홍길동", "enc", "06236", "서울 강남구", null), isDefault = true))
+
+        withdraw(loginToken()).andExpect { status { isNoContent() } }
+
+        assertThat(addressRepository.count()).isEqualTo(0L)
     }
 }

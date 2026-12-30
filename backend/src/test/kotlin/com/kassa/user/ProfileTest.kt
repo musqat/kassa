@@ -234,4 +234,17 @@ class ProfileTest : IntegrationTest() {
         assertThat(user.emailVerifiedAt).isEqualTo(verifiedAt)
         assertThat(user.isEmailVerified()).isTrue()
     }
+
+    @Test
+    fun `지금 비밀번호를 다섯 번 틀리면 423 으로 잠긴다`() {
+        signUpAndVerify()
+        val token = loginToken()
+
+        repeat(5) { changePassword(token, currentPassword = "wrong1234") }
+
+        changePassword(token).andExpect {
+            status { isLocked() }
+            jsonPath("$.code") { value("USER_007") }
+        }
+    }
 }
