@@ -4,7 +4,6 @@ import com.kassa.user.domain.EmailTokenPurpose
 import com.kassa.common.error.BusinessException
 import com.kassa.common.error.ErrorCode
 import com.kassa.user.repository.UserRepository
-import org.springframework.data.repository.findByIdOrNull
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -58,7 +57,7 @@ class AccountRecoveryService(
         val now = Instant.now(clock)
         val userId = emailTokenService.consume(rawToken, EmailTokenPurpose.RESET_PASSWORD, now)
 
-        val user = userRepository.findByIdOrNull(userId) ?: throw BusinessException(ErrorCode.INVALID_EMAIL_TOKEN)
+        val user = userRepository.findForUpdate(userId) ?: throw BusinessException(ErrorCode.INVALID_EMAIL_TOKEN)
 
         user.resetPassword(passwordEncoder.encode(newPassword)!!, now)
 

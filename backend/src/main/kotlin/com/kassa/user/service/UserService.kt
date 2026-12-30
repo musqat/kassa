@@ -32,11 +32,11 @@ class UserService(
         val now = Instant.now(clock)
         val email = request.email.trim().lowercase()
 
-        val existing = userRepository.findByEmail(email)
+        val existing = userRepository.findByEmailForUpdate(email)
 
         if (existing != null && existing.isEmailVerified()) throw BusinessException(ErrorCode.EMAIL_DUPLICATED)
 
-        val idOwner = userRepository.findByLoginId(request.loginId)
+        val idOwner = userRepository.findByLoginIdForUpdate(request.loginId)
         if (idOwner != null && idOwner.id != existing?.id) {
             if (idOwner.isEmailVerified()) {
                 throw BusinessException(ErrorCode.LOGIN_ID_DUPLICATED)
@@ -51,16 +51,17 @@ class UserService(
         val passwordHash = passwordEncoder.encode(request.password)!!
 
         if (existing == null) {
-            val savedUser = saveNew(User(request.loginId, email, passwordHash, request.name))
+            val savedUser = save(User(request.loginId, email, passwordHash, request.name))
             emailVerificationService.sendVerification(savedUser, now)
         } else {
             existing.overwriteSignup(request.loginId, passwordHash, request.name)
+            save(existing)
             emailVerificationService.sendVerification(existing, now)
         }
     }
 
     // 동시에 같은 값으로 가입하면 유니크 제약에서 걸린다
-    private fun saveNew(user: User): User =
+    private fun save(user: User): User =
         try {
             userRepository.saveAndFlush(user)
         } catch (e: DataIntegrityViolationException) {
@@ -78,8 +79,7 @@ class UserService(
 
     @Transactional
     fun changeName(userId: Long, name: String) {
-
-        val user = userRepository.findByIdOrNull(userId) ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
+        val user = userRepository.findForUpdate(userId) ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
 
         user.changeName(name.trim())
     }
@@ -88,7 +88,7 @@ class UserService(
     @Transactional
     fun changePassword(userId: Long, currentPassword: String, newPassword: String) {
         val now = Instant.now(clock)
-        val user = userRepository.findByIdOrNull(userId) ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
+        val user = userRepository.findForUpdate(userId) ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
 
         if (!passwordEncoder.matches(currentPassword, user.passwordHash)) {
             throw BusinessException(ErrorCode.PASSWORD_MISMATCH)
@@ -102,7 +102,7 @@ class UserService(
     fun withdraw(userId: Long, password: String) {
         val now = Instant.now(clock)
 
-        val user = userRepository.findByIdOrNull(userId) ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
+        val user = userRepository.findForUpdate(userId) ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
 
         if (!passwordEncoder.matches(password, user.passwordHash)) {
             throw BusinessException(ErrorCode.PASSWORD_MISMATCH)

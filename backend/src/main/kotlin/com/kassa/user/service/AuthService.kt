@@ -26,7 +26,7 @@ class AuthService(
     fun login(request: LoginRequest): TokenResponse {
         val now = Instant.now(clock)
 
-        val user = userRepository.findByLoginId(request.loginId.trim())
+        val user = userRepository.findByLoginIdForUpdate(request.loginId.trim())
             ?: throw BusinessException(ErrorCode.LOGIN_ID_NOT_FOUND)
 
         if (user.isLocked(now)) throw locked(user, now)
