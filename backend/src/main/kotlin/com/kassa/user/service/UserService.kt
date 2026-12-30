@@ -3,6 +3,7 @@ package com.kassa.user.service
 import com.kassa.cart.repository.CartItemRepository
 import com.kassa.common.error.BusinessException
 import com.kassa.common.error.ErrorCode
+import com.kassa.order.repository.AddressRepository
 import com.kassa.user.domain.User
 import com.kassa.user.dto.SignupRequest
 import com.kassa.user.dto.UserResponse
@@ -23,6 +24,7 @@ class UserService(
     private val emailVerificationService: EmailVerificationService,
     private val emailTokenRepository: EmailTokenRepository,
     private val cartItemRepository: CartItemRepository,
+    private val addressRepository: AddressRepository,
     private val clock: Clock,
 ) {
 
@@ -32,11 +34,11 @@ class UserService(
         val now = Instant.now(clock)
         val email = request.email.trim().lowercase()
 
-        val existing = userRepository.findByEmail(email)
+        val existing = userRepository.findByEmailForUpdate(email)
 
         if (existing != null && existing.isEmailVerified()) throw BusinessException(ErrorCode.EMAIL_DUPLICATED)
 
-        val idOwner = userRepository.findByLoginId(request.loginId)
+        val idOwner = userRepository.findByLoginIdForUpdate(request.loginId)
         if (idOwner != null && idOwner.id != existing?.id) {
             if (idOwner.isEmailVerified()) {
                 throw BusinessException(ErrorCode.LOGIN_ID_DUPLICATED)
@@ -51,16 +53,17 @@ class UserService(
         val passwordHash = passwordEncoder.encode(request.password)!!
 
         if (existing == null) {
-            val savedUser = saveNew(User(request.loginId, email, passwordHash, request.name))
+            val savedUser = save(User(request.loginId, email, passwordHash, request.name))
             emailVerificationService.sendVerification(savedUser, now)
         } else {
             existing.overwriteSignup(request.loginId, passwordHash, request.name)
+            save(existing)
             emailVerificationService.sendVerification(existing, now)
         }
     }
 
     // 동시에 같은 값으로 가입하면 유니크 제약에서 걸린다
-    private fun saveNew(user: User): User =
+    private fun save(user: User): User =
         try {
             userRepository.saveAndFlush(user)
         } catch (e: DataIntegrityViolationException) {
@@ -78,40 +81,47 @@ class UserService(
 
     @Transactional
     fun changeName(userId: Long, name: String) {
-
-        val user = userRepository.findByIdOrNull(userId) ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
+        val user = userRepository.findForUpdate(userId) ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
 
         user.changeName(name.trim())
     }
 
     /** 바꾸면 모든 기기의 토큰이 무효가 된다 */
-    @Transactional
+    @Transactional(noRollbackFor = [BusinessException::class])
     fun changePassword(userId: Long, currentPassword: String, newPassword: String) {
         val now = Instant.now(clock)
-        val user = userRepository.findByIdOrNull(userId) ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
+        val user = userRepository.findForUpdate(userId) ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
 
-        if (!passwordEncoder.matches(currentPassword, user.passwordHash)) {
-            throw BusinessException(ErrorCode.PASSWORD_MISMATCH)
-        }
+        checkPassword(user, currentPassword, now)
 
         user.changePassword(passwordEncoder.encode(newPassword)!!, now)
     }
 
     /** 비밀번호를 한 번 더 확인하고 개인정보를 지운다 */
-    @Transactional
+    @Transactional(noRollbackFor = [BusinessException::class])
     fun withdraw(userId: Long, password: String) {
         val now = Instant.now(clock)
 
-        val user = userRepository.findByIdOrNull(userId) ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
+        val user = userRepository.findForUpdate(userId) ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
 
-        if (!passwordEncoder.matches(password, user.passwordHash)) {
-            throw BusinessException(ErrorCode.PASSWORD_MISMATCH)
-        }
+        checkPassword(user, password, now)
 
         emailTokenRepository.deleteAllByUserId(userId)
         cartItemRepository.deleteAllByUserId(userId)
+        addressRepository.deleteAllByUserId(userId)
 
         user.withdraw(now)
+    }
+
+    // 틀린 횟수는 로그인과 같이 셈. 잠긴 동안은 맞는 비밀번호도 423
+    private fun checkPassword(user: User, password: String, now: Instant) {
+        if (user.isLocked(now)) throw BusinessException(ErrorCode.ACCOUNT_LOCKED)
+
+        if (!passwordEncoder.matches(password, user.passwordHash)) {
+            user.recordLoginFailure(now)
+            throw BusinessException(ErrorCode.PASSWORD_MISMATCH)
+        }
+        user.recordLoginSuccess()
     }
 
     // 회원이 없으면 401

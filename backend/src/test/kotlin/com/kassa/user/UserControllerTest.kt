@@ -227,4 +227,21 @@ class UserControllerTest : IntegrationTest() {
 
     private fun availability(loginId: String): ResultActionsDsl =
         mockMvc.get("/api/users/login-id-check") { param("loginId", loginId) }
+
+    @Test
+    fun `한글로 72바이트를 넘긴 비밀번호는 400`() {
+        signUp(password = "가".repeat(30) + "abcd1234").andExpect {
+            status { isBadRequest() }
+            jsonPath("$.code") { value("COMMON_001") }
+        }
+    }
+
+    @Test
+    fun `255자를 넘는 이메일은 400`() {
+        val domain = (1..4).joinToString(".") { "a".repeat(60) }
+        signUp(email = "a".repeat(60) + "@" + domain + ".com").andExpect {
+            status { isBadRequest() }
+            jsonPath("$.code") { value("COMMON_001") }
+        }
+    }
 }

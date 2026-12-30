@@ -5,7 +5,6 @@ import com.kassa.common.error.ErrorCode
 import com.kassa.user.domain.EmailTokenPurpose
 import com.kassa.user.domain.User
 import com.kassa.user.repository.UserRepository
-import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
@@ -47,7 +46,7 @@ class EmailVerificationService(
         val now = Instant.now(clock)
         val id = emailTokenService.consume(rawToken, EmailTokenPurpose.VERIFY_EMAIL, now)
 
-        val user = userRepository.findByIdOrNull(id) ?: throw BusinessException(ErrorCode.INVALID_EMAIL_TOKEN)
+        val user = userRepository.findForUpdate(id) ?: throw BusinessException(ErrorCode.INVALID_EMAIL_TOKEN)
 
         user.verifyEmail(now)
     }
