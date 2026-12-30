@@ -13,6 +13,9 @@ RUN ./gradlew bootJar --no-daemon -x test
 FROM amazoncorretto:21-alpine
 WORKDIR /app
 
+# 이미지에 든 OS 패키지를 보안 패치 버전으로 올림
+RUN apk upgrade --no-cache
+
 # 루트로 돌리지 않는다
 RUN addgroup -S kassa && adduser -S kassa -G kassa
 USER kassa
