@@ -25,8 +25,8 @@ interface PaymentRepository : JpaRepository<Payment, Long> {
     fun findAllByStatusAndRequestedAtBefore(status: PaymentStatus, cutoff: Instant): List<Payment>
 
     // 대행사 기록과 대조할 때는 그날 승인된 결제만 본다
-    fun findAllByStatusAndApprovedAtBetween(
-        status: PaymentStatus,
+    fun findAllByStatusInAndApprovedAtBetween(
+        statuses: Collection<PaymentStatus>,
         from: Instant,
         to: Instant,
     ): List<Payment>

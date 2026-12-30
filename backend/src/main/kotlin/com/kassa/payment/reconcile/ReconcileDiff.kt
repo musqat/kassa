@@ -59,7 +59,7 @@ enum class DiffKind {
     /** 대행사에는 있는데 내 쪽에 없다. 돈만 받고 주문이 없는 상태 */
     MISSING_LOCAL,
 
-    /** 내 쪽에는 PAID 인데 대행사에 없다 */
+    /** 내 쪽에는 승인 기록이 있는데 대행사에 없다 */
     MISSING_GATEWAY,
 
     /** 금액이 다르다 */
