@@ -10,6 +10,7 @@ import com.kassa.order.domain.OrderStatus
 import com.kassa.order.repository.OrderRepository
 import com.kassa.payment.domain.PaymentStatus
 import com.kassa.payment.gateway.FakePaymentGateway
+import com.kassa.payment.gateway.GatewayStatus
 import com.kassa.payment.repository.PaymentRepository
 import com.kassa.payment.service.PaymentResultChecker
 import com.kassa.saga.SagaRecoveryService
@@ -198,5 +199,21 @@ class PaymentResultCheckerTest : IntegrationTest() {
         assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.PAID)
         assertThat(instanceRepository.findByOrderNo(orderNo)!!.status).isEqualTo(SagaStatus.COMPLETED)
         assertThat(paymentRepository.count()).isEqualTo(1)
+    }
+
+    @Test
+    fun `다른 금액으로 승인된 결제를 확정하면 복구가 취소하고 주문을 닫는다`() {
+        val orderNo = placeOrder()
+        timeoutOnConfirm(orderNo)
+        gateway.plant(orderNo, 100, Instant.now())
+        clock.advance(Duration.ofMinutes(11))
+
+        checker.checkStale(staleAfter)
+        recoveryService.recoverStuck(Duration.ofMinutes(10))
+
+        assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.FAILED)
+        assertThat(instanceRepository.findByOrderNo(orderNo)!!.status).isEqualTo(SagaStatus.FAILED)
+        assertThat(paymentOf(orderNo).status).isEqualTo(PaymentStatus.CANCELED)
+        assertThat(gateway.getPayment(orderNo)!!.status).isEqualTo(GatewayStatus.CANCELED)
     }
 }
