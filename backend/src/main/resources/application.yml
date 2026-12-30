@@ -23,6 +23,10 @@ spring:
     properties:
       mail.smtp.auth: true
       mail.smtp.starttls.enable: true
+      # 메일 서버를 기다리는 시간(ms). 기본값은 끝없이 기다림
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 10000
+      mail.smtp.writetimeout: 10000
 
 springdoc:
   swagger-ui:

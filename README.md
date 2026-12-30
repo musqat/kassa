@@ -98,7 +98,8 @@ kassa/
 │           ├── crypto/      전화번호 암호화
 │           ├── security/    JWT
 │           ├── trace/       요청 추적 아이디
-│           └── config/      CORS
+│           ├── config/      CORS
+│           └── web/         요청 본문 제한, 필터 예외 응답
 ├── frontend/   Next.js 16 · Tailwind 4
 │   ├── src/
 │   │   ├── app/           라우트
@@ -111,6 +112,8 @@ kassa/
 </details>
 
 **에러 응답** — RFC 9457 `ProblemDetail` 에 자체 코드 `code` 와 `requestId` 를 얹는다.
+
+**요청 본문** — 64KB 까지 읽는다. 넘으면 `413 COMMON_003` 이다.
 
 **요청 추적** — 요청마다 식별자를 만들어 응답 헤더 `X-Request-Id`, 로그, 에러 응답에 같은 값으로 넣는다.
 
@@ -164,9 +167,9 @@ kassa/
 
 ## 테스트
 
-백엔드 **284 개**, E2E **13 개**. 통합 테스트는 Testcontainers 로 PostgreSQL 17 을 띄운다.
+백엔드 **296 개**, E2E **13 개**. 통합 테스트는 Testcontainers 로 PostgreSQL 17 을 띄운다.
 
-커버리지는 JaCoCo 로 라인 **83%**, 분기 **71%** 다. `./gradlew test` 뒤 `backend/build/reports/jacoco/test/html` 에 리포트가 남는다.
+커버리지는 JaCoCo 로 라인 **83%**, 분기 **72%** 다. `./gradlew test` 뒤 `backend/build/reports/jacoco/test/html` 에 리포트가 남는다.
 
 실패 경로를 가짜 게이트웨이로 만든다. 승인 거절, 응답 없음, 금액 불일치, 취소 실패를 골라 둘 수 있어서
 보상과 복구가 도는지 테스트에서 확인한다.

@@ -54,6 +54,10 @@ class GlobalExceptionHandler {
     /** 본문이 JSON 이 아니거나 값의 타입·범위가 맞지 않는다. 받은 값은 응답에 싣지 않는다 */
     @ExceptionHandler(HttpMessageNotReadableException::class, MethodArgumentTypeMismatchException::class)
     fun handleUnreadable(e: Exception): ProblemDetail {
+        // 본문 크기 제한은 본문을 읽는 도중에 걸림
+        generateSequence<Throwable>(e) { it.cause }.filterIsInstance<BusinessException>().firstOrNull()
+            ?.let { return handleBusiness(it) }
+
         log.warn("읽을 수 없는 요청 {}", e.javaClass.simpleName)
         return problemOf(ErrorCode.INVALID_REQUEST)
     }
