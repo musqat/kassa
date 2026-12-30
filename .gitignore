@@ -40,3 +40,4 @@ docs/*
 
 # 로컬 도구 설정
 .claude/
+GLOSSARY.md

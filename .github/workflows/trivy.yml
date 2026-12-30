@@ -17,7 +17,7 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       # 배포하는 이미지 그대로 본다. jar 안의 의존성과 OS 패키지가 같이 잡힌다
       - name: Build backend image

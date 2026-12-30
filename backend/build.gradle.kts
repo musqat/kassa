@@ -1,7 +1,7 @@
 plugins {
 	kotlin("jvm") version "2.3.21"
 	kotlin("plugin.spring") version "2.3.21"
-	id("org.springframework.boot") version "4.1.1"
+	id("org.springframework.boot") version "4.1.4"
 	id("io.spring.dependency-management") version "1.1.7"
 	kotlin("plugin.jpa") version "2.3.21"
 	jacoco
@@ -20,11 +20,6 @@ java {
 repositories {
 	mavenCentral()
 }
-
-// 부트 4.1.1 이 고르는 버전에 CVE 가 있어 패치 버전으로 올린다. 부트를 올릴 때 지운다
-extra["tomcat.version"] = "11.0.26"
-extra["jackson-bom.version"] = "3.1.7"
-extra["jackson-2-bom.version"] = "2.21.7"
 
 dependencies {
 	implementation("org.springframework.boot:spring-boot-starter-actuator")

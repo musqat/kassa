@@ -6,6 +6,7 @@ export async function orderFirstProduct(page: Page, productName: string): Promis
   await page.goto("/");
   await page.getByRole("link", { name: new RegExp(productName) }).click();
   await page.getByRole("button", { name: "장바구니 담기" }).click();
+  await expect(page.getByText("장바구니에 담았습니다")).toBeVisible();
 
   await page.goto("/cart");
   await page.getByRole("link", { name: "주문하기" }).click();
