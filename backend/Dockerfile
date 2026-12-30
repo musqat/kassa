@@ -10,6 +10,9 @@ RUN ./gradlew dependencies --no-daemon
 COPY src ./src
 RUN ./gradlew bootJar --no-daemon -x test
 
+# CDS 아카이브는 풀어 둔 jar 에서만 쓸 수 있음
+RUN mv build/libs/*.jar app.jar && java -Djarmode=tools -jar app.jar extract --destination extracted
+
 FROM amazoncorretto:21-alpine
 WORKDIR /app
 
@@ -18,13 +21,21 @@ RUN apk upgrade --no-cache
 
 # 루트로 돌리지 않는다
 RUN addgroup -S kassa && adduser -S kassa -G kassa
-USER kassa
 
-COPY --from=build /build/build/libs/*.jar app.jar
+COPY --from=build /build/extracted ./
+
+# 컨텍스트만 올렸다 내리는 학습 실행으로 읽은 클래스를 CDS 아카이브에 저장
+COPY cds-training.yml /tmp/
+RUN java -XX:ArchiveClassesAtExit=app.jsa -Xlog:cds=error -Dspring.context.exit=onRefresh \
+        -Dspring.profiles.active=prod -Dspring.config.additional-location=file:/tmp/cds-training.yml \
+        -jar app.jar \
+    && rm /tmp/cds-training.yml
+
+USER kassa
 
 EXPOSE 8080
 
 # 컨테이너에 준 메모리에 맞춰 힙을 잡는다
 ENV JAVA_OPTS="-XX:MaxRAMPercentage=70 -Dfile.encoding=UTF-8"
 
-ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar app.jar"]
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -XX:SharedArchiveFile=app.jsa -jar app.jar"]

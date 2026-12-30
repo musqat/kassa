@@ -1,0 +1,29 @@
+# 이미지 빌드 때 CDS 아카이브를 만드는 학습 실행용 설정. DB 와 외부 서비스에 연결하지 않음
+spring:
+  datasource:
+    url: jdbc:postgresql://localhost:5432/training
+    username: training
+    password: training
+  flyway:
+    enabled: false
+  jpa:
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+    hibernate:
+      ddl-auto: none
+    properties:
+      hibernate:
+        boot:
+          allow_jdbc_metadata_access: false
+  mail:
+    host: localhost
+
+app:
+  payment:
+    gateway: toss
+  crypto:
+    phone-key: Y2RzLXRyYWluaW5nLXBob25lLWtleS1ub3QtcmVhbCE=
+  jwt:
+    secret: cds-training-secret-not-used-anywhere
+  mail:
+    from: training@kassa.local
+  frontend-url: http://localhost:3000
