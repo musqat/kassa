@@ -10,6 +10,7 @@ import com.kassa.order.repository.OrderRepository
 import com.kassa.payment.domain.PaymentStatus
 import com.kassa.payment.gateway.FakePaymentGateway
 import com.kassa.payment.repository.PaymentRepository
+import com.kassa.saga.domain.SagaInstance
 import com.kassa.saga.domain.SagaStatus
 import com.kassa.saga.domain.StepStatus
 import com.kassa.saga.repository.SagaInstanceRepository
@@ -18,6 +19,7 @@ import com.kassa.saga.step.ApprovePaymentStep
 import com.kassa.support.IntegrationTest
 import com.kassa.support.MutableClock
 import com.kassa.support.MutableClockConfig
+import com.kassa.support.awaitLockWait
 import com.kassa.user.domain.Role
 import com.kassa.user.domain.User
 import com.kassa.user.repository.UserRepository
@@ -29,9 +31,11 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.post
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
@@ -80,6 +84,12 @@ class SagaConcurrencyTest : IntegrationTest() {
 
     @Autowired
     private lateinit var recorder: SagaRecorder
+
+    @Autowired
+    private lateinit var jdbcTemplate: JdbcTemplate
+
+    @Autowired
+    private lateinit var transactionTemplate: TransactionTemplate
 
     private lateinit var water: Product
     private lateinit var token: String
@@ -191,6 +201,28 @@ class SagaConcurrencyTest : IntegrationTest() {
         val product = productRepository.findById(water.id!!).get()
         assertThat(product.stock).isEqualTo(7)
         assertThat(product.reservedStock).isEqualTo(0)
+    }
+
+    @Test
+    fun `다른 실행이 사가를 만드는 중이면 기다렸다가 그 사가를 쓴다`() {
+        val orderNo = placeOrder()
+
+        val late = transactionTemplate.execute {
+            instanceRepository.saveAndFlush(SagaInstance(SagaRecorder.SAGA_TYPE, orderNo))
+            pool.submit<SagaInstance> { recorder.startOrFind(orderNo) }.also { jdbcTemplate.awaitLockWait() }
+        }!!
+
+        assertThat(late.get(10, TimeUnit.SECONDS).id).isEqualTo(instanceRepository.findByOrderNo(orderNo)!!.id)
+    }
+
+    @Test
+    fun `임대 전에 읽은 사가를 저장해도 임대는 그대로다`() {
+        val before = recorder.startOrFind(placeOrder())
+        recorder.acquire(before, "first-run")
+
+        instanceRepository.save(before.apply { touch(Instant.now(clock)) })
+
+        assertThat(recorder.acquire(before, "second-run")).isNull()
     }
 
     @Test
