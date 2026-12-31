@@ -36,6 +36,7 @@ import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.post
 import org.springframework.transaction.support.TransactionTemplate
+import java.time.Duration
 import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
@@ -90,6 +91,9 @@ class SagaConcurrencyTest : IntegrationTest() {
 
     @Autowired
     private lateinit var transactionTemplate: TransactionTemplate
+
+    @Autowired
+    private lateinit var recoveryService: SagaRecoveryService
 
     private lateinit var water: Product
     private lateinit var token: String
@@ -235,6 +239,30 @@ class SagaConcurrencyTest : IntegrationTest() {
 
         clock.advance(SagaRecorder.LEASE.plusSeconds(1))
         assertThat(confirm(orderNo)).isEqualTo(200)
+        assertPaidOnce(orderNo)
+    }
+
+    @Test
+    fun `임대를 잃은 실행은 다음 단계로 가지 않는다`() {
+        val orderNo = placeOrder()
+        val hold = gateway.holdNextConfirm()
+        val first = pool.submit<Int> { confirm(orderNo) }
+        hold.awaitEntered()
+
+        // 기한이 지나 다른 실행이 임대를 가져감
+        clock.advance(SagaRecorder.LEASE.plusSeconds(1))
+        assertThat(confirm(orderNo)).isEqualTo(202)
+
+        hold.release()
+        assertThat(first.get(10, TimeUnit.SECONDS)).isEqualTo(202)
+
+        val instance = instanceRepository.findByOrderNo(orderNo)!!
+        assertThat(stepRepository.findBySagaInstanceIdAndStepName(instance.id!!, "CONFIRM_ORDER")).isNull()
+        assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.PENDING)
+
+        // 승인된 결제는 남아 있어서 복구가 주문까지 확정
+        clock.advance(Duration.ofMinutes(11))
+        recoveryService.recoverStuck(Duration.ofMinutes(10))
         assertPaidOnce(orderNo)
     }
 }

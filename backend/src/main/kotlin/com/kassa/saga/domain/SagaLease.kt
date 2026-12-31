@@ -33,6 +33,16 @@ class SagaLease(
         return true
     }
 
+    /** 임대 연장. 토큰이 같은 임대만 */
+    fun renew(token: String, until: Instant): Boolean {
+        if (leaseToken != token) {
+            return false
+        }
+
+        leaseUntil = until
+        return true
+    }
+
     /** 임대 반납. 토큰이 같은 임대만 */
     fun release(token: String) {
         if (leaseToken != token) {

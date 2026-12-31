@@ -52,6 +52,15 @@ class SagaRecorder(
         return instanceRepository.findById(instance.id!!).get()
     }
 
+    // 실행 임대 확인과 연장. 다른 실행이 가져갔으면 SagaBusyException
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    fun keepLease(instance: SagaInstance, token: String) {
+        val lease = leaseRepository.findWithLockById(instance.id!!)
+        if (lease == null || !lease.renew(token, Instant.now(clock).plus(LEASE))) {
+            throw SagaBusyException(instance.orderNo)
+        }
+    }
+
     // 실행 임대 반납
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     fun release(instance: SagaInstance, token: String) {
@@ -157,7 +166,7 @@ class SagaRecorder(
     companion object {
         const val SAGA_TYPE = "ORDER_PAYMENT"
 
-        // 실행 임대 기한. 한 실행의 대행사 호출 제한 시간 합보다 긴 값
+        // 실행 임대 기한. 단계에 들어갈 때마다 이만큼 연장. 한 단계의 대행사 호출 제한 시간 합보다 긴 값
         val LEASE: Duration = Duration.ofMinutes(2)
     }
 }

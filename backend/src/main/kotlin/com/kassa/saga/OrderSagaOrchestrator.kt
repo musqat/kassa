@@ -42,7 +42,7 @@ class OrderSagaOrchestrator(
             ?: throw SagaBusyException(orderNo)
 
         try {
-            run(orderNo, userId, approvalToken, instance)
+            run(orderNo, userId, approvalToken, instance, leaseToken)
         } finally {
             recorder.release(instance, leaseToken)
         }
@@ -53,6 +53,7 @@ class OrderSagaOrchestrator(
         userId: Long,
         approvalToken: String?,
         instance: SagaInstance,
+        leaseToken: String,
     ) {
         // 끝난 사가는 다시 돌지 않는다. SagaStep 을 또 실행하면 결제가 두 건 된다
         if (instance.status == SagaStatus.COMPLETED) {
@@ -61,7 +62,7 @@ class OrderSagaOrchestrator(
 
         // 보상 도중 멈춘 사가는 남은 보상부터 마침
         if (instance.status == SagaStatus.COMPENSATING) {
-            compensate(orderNo, userId, approvalToken, instance)
+            compensate(orderNo, userId, approvalToken, instance, leaseToken)
         }
 
         if (instance.status == SagaStatus.FAILED || instance.status == SagaStatus.NEEDS_ATTENTION){
@@ -69,6 +70,8 @@ class OrderSagaOrchestrator(
         }
 
         for (handler in steps) {
+            // 기한이 지나 임대를 잃었으면 다음 단계로 가지 않음
+            recorder.keepLease(instance, leaseToken)
             val step = recorder.beginStep(instance, handler.name)
             val context = contextFor(orderNo, userId, approvalToken, instance, step)
 
@@ -82,7 +85,7 @@ class OrderSagaOrchestrator(
                 // 타임아웃은 결과를 모르니 되돌리지 않는다. 확인 스케줄러가 정한 뒤 복구가 잇는다
                 if (e is GatewayTimeoutException) throw e
 
-                compensate(orderNo, userId, approvalToken, instance)
+                compensate(orderNo, userId, approvalToken, instance, leaseToken)
 
                 throw e
             }
@@ -99,7 +102,10 @@ class OrderSagaOrchestrator(
         userId: Long,
         approvalToken: String?,
         instance: SagaInstance,
+        leaseToken: String,
     ) {
+        // 임대를 잃은 실행은 되돌리기를 시작하지 않음
+        recorder.keepLease(instance, leaseToken)
         if (instance.status == SagaStatus.RUNNING) {
             recorder.startCompensating(instance)
         }

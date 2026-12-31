@@ -5,6 +5,7 @@ import com.kassa.order.repository.OrderRepository
 import com.kassa.payment.gateway.GatewayStatus
 import com.kassa.payment.gateway.PaymentGateway
 import com.kassa.saga.OrderSagaOrchestrator
+import com.kassa.saga.SagaBusyException
 import java.time.Clock
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -67,6 +68,9 @@ class InboxProcessor(
         try {
             orchestrator.start(orderNo, order.userId, null)
             recorder.done(inbox)
+        } catch (e: SagaBusyException) {
+            // 다른 실행이 처리 중인 주문. 시도 횟수를 쓰지 않고 다음 주기에 다시 처리
+            log.info("같은 주문을 처리하는 중: {}", orderNo)
         }catch (e : Exception){
             log.warn("웹훅 처리 실패 : {}", orderNo, e)
             recorder.retry(inbox, e.message ?: e.javaClass.simpleName, maxAttempts)
