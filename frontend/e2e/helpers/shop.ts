@@ -31,6 +31,22 @@ export async function chooseOutcome(page: Page, label: string) {
   await page.getByText(label, { exact: true }).click();
 }
 
+/** 대행사 쪽에만 승인된 결제를 만들고 승인 웹훅을 보낸다 */
+export async function approveAtGateway(orderNo: string, amount: number) {
+  await fetch(`${API_BASE_URL}/api/admin/fake-gateway/plant?orderNo=${orderNo}&amount=${amount}`, {
+    method: "POST",
+  });
+  await fetch(`${API_BASE_URL}/api/payments/webhook`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "webhook-id": `evt-${orderNo}`,
+      "webhook-signature": "valid",
+    },
+    body: JSON.stringify({ paymentId: orderNo, status: "DONE" }),
+  });
+}
+
 /** 가짜 게이트웨이 스위치를 되돌린다 */
 export async function resetGateway() {
   await fetch(`${API_BASE_URL}/api/admin/fake-gateway/reset`, { method: "POST" });

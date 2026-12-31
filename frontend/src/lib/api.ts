@@ -408,6 +408,10 @@ export function getAdminAttention(): Promise<AdminAttention[]> {
   return request<AdminAttention[]>("/api/admin/attention", { auth: true });
 }
 
+export function closeAttention(orderNo: string): Promise<void> {
+  return request<void>(`/api/admin/attention/${orderNo}/close`, { method: "POST", auth: true });
+}
+
 export function getAdminOrder(orderNo: string): Promise<AdminOrderDetail> {
   return request<AdminOrderDetail>(`/api/admin/orders/${orderNo}`, { auth: true });
 }

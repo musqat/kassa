@@ -7,6 +7,8 @@ import { ApiError, cancelOrder, getOrder, type Order } from "@/lib/api";
 import { formatDateTime, formatPrice } from "@/lib/format";
 import { ORDER_STATUS_LABEL } from "@/lib/order";
 
+const REFRESH_MS = 5_000;
+
 export default function OrderDetailPage() {
   const router = useRouter();
   const { orderNo } = useParams<{ orderNo: string }>();
@@ -17,7 +19,10 @@ export default function OrderDetailPage() {
   const load = useCallback(
     () =>
       getOrder(orderNo)
-        .then(setOrder)
+        .then((found) => {
+          setOrder(found);
+          setError(null);
+        })
         .catch((e) => {
           if (e instanceof ApiError && e.status === 401) {
             router.replace("/login");
@@ -33,6 +38,18 @@ export default function OrderDetailPage() {
     const timer = setTimeout(load, 0);
     return () => clearTimeout(timer);
   }, [load]);
+
+  const inProgress = order?.paymentInProgress ?? false;
+
+  useEffect(() => {
+    if (!inProgress) {
+      return;
+    }
+
+    // 결제 확인 중이면 결과가 정해질 때까지 주기적으로 다시 읽음
+    const timer = setInterval(load, REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [inProgress, load]);
 
   async function handleCancel() {
     setError(null);
