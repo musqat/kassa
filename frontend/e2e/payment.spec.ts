@@ -79,6 +79,17 @@ test("결제 확인 중인 주문 상세는 결과가 정해지면 새로고침 
   await expect(page.getByText("결제 확인 중")).toHaveCount(0);
 });
 
+test("결제 확인 중인 주문의 결제 화면에는 결제 버튼이 없다", async ({ page }) => {
+  const orderNo = await orderFirstProduct(page, PRODUCT);
+  await chooseOutcome(page, "응답 없음");
+  await page.waitForURL(`/orders/${orderNo}`);
+
+  await page.goto(`/payments/${orderNo}`);
+
+  await expect(page.getByText("결제 결과를 확인하고 있습니다")).toBeVisible();
+  await expect(page.getByRole("button", { name: "토스로 결제하기" })).toHaveCount(0);
+});
+
 test("금액이 다르면 승인되지 않고 주문이 닫힌다", async ({ page }) => {
   const orderNo = await orderFirstProduct(page, PRODUCT);
 

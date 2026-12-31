@@ -147,14 +147,14 @@ class SagaRecorder(
         instanceRepository.save(instance)
     }
 
-    // 멈춘 사가 조회. 잠근 채로 갱신 시각을 밀어 다음 주기에 다시 걸리지 않게 한다
+    // 멈춘 사가 조회. 잠근 채로 집은 횟수를 세고 갱신 시각을 밀어 다음 주기에 다시 걸리지 않게 한다
     // 짧은 트랜잭션이다. 대행사 호출은 이 밖에서 한다
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     fun claimStuck(status: SagaStatus, cutoff: Instant, limit: Int): List<SagaInstance> {
         val now = Instant.now(clock)
         val stuck = instanceRepository.findStuck(status, cutoff, Limit.of(limit))
 
-        stuck.forEach { it.touch(now) }
+        stuck.forEach { it.claimForRecovery(now) }
         return instanceRepository.saveAll(stuck)
     }
 

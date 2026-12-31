@@ -64,7 +64,7 @@ class InboxProcessor(
                 return
             }
 
-            orchestrator.start(orderNo, order.userId, null)
+            orchestrator.start(orderNo, order.userId, null, resumed = true)
             recorder.done(inbox)
         } catch (e: SagaBusyException) {
             // 다른 실행이 처리 중인 주문. 시도 횟수를 쓰지 않고 다음 주기에 다시 처리

@@ -24,7 +24,7 @@ class SagaRecoveryService(
 ) {
 
     // 멈춘 사가를 가져와 다시 돌린다. 리턴은 가져온 건수
-    // 승인 전에 끊긴 사가는 결제창 토큰이 없어 다시 승인을 못 걸고, 만료 뒤 정리된다
+    // 결제 기록 없이 멈춘 사가는 승인을 새로 걸지 않고 대행사에 승인이 없으면 주문을 닫는다
     fun recoverStuck(stuckAfter: Duration): Int {
         val cutoff = Instant.now(clock).minus(stuckAfter)
         // 보상 도중 멈춘 사가도 같이 가져와 남은 보상을 잇는다
@@ -32,16 +32,15 @@ class SagaRecoveryService(
             recorder.claimStuck(SagaStatus.COMPENSATING, cutoff, RECOVER_BATCH)
 
         for (instance in stuck) {
-            val last = recorder.stepsOf(instance.id!!).lastOrNull()
-
-            if (instance.status == SagaStatus.RUNNING && last != null && last.attemptCount >= MAX_ATTEMPTS) {
-                stop(instance, last.stepName)
+            // 회원이 다시 시도한 횟수는 세지 않음
+            if (instance.status == SagaStatus.RUNNING && instance.recoveryCount >= MAX_ATTEMPTS) {
+                stop(instance)
                 continue
             }
 
             val order = orderRepository.findByOrderNo(instance.orderNo) ?: continue
             try {
-                orchestrator.start(instance.orderNo, order.userId, null)
+                orchestrator.start(instance.orderNo, order.userId, null, resumed = true)
             } catch (e: Exception) {
                 // 남은 보상을 마치고 닫힌 사가는 실패가 아니다
                 val closed = e is BusinessException && e.errorCode == ErrorCode.PAYMENT_CLOSED
@@ -52,7 +51,7 @@ class SagaRecoveryService(
     }
 
     // 재시도 상한에 닿은 사가 멈춤. 다른 실행이 임대 중이면 건너뜀
-    private fun stop(instance: SagaInstance, stepName: String) {
+    private fun stop(instance: SagaInstance) {
         val leaseToken = UUID.randomUUID().toString()
         val held = recorder.acquire(instance, leaseToken) ?: return
 
@@ -62,7 +61,7 @@ class SagaRecoveryService(
             }
 
             recorder.giveUp(held)
-            log.error("사가 재시도 상한: {} {}", held.orderNo, stepName)
+            log.error("사가 재시도 상한: {} {}", held.orderNo, held.currentStep)
         } finally {
             recorder.release(held, leaseToken)
         }
@@ -71,7 +70,7 @@ class SagaRecoveryService(
     companion object {
         const val RECOVER_BATCH = 20
 
-        // 복구가 5분마다라 약 20분
+        // 복구가 이 횟수째 집으면 멈춤. 5분마다라 약 20분
         const val MAX_ATTEMPTS = 5
     }
 }

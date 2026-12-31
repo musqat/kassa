@@ -1,11 +1,13 @@
 package com.kassa.payment.repository
 
+import com.kassa.order.domain.OrderStatus
 import com.kassa.payment.domain.Payment
 import com.kassa.payment.domain.PaymentStatus
 import jakarta.persistence.LockModeType
 import jakarta.persistence.QueryHint
 import java.time.Instant
 import org.springframework.data.domain.Limit
+import org.springframework.data.jpa.repository.EntityGraph
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
@@ -35,6 +37,14 @@ interface PaymentRepository : JpaRepository<Payment, Long> {
         statuses: Collection<PaymentStatus>,
         from: Instant,
         to: Instant,
+    ): List<Payment>
+
+    // 결제와 주문의 상태로 찾은 결제. 주문도 같이 읽음
+    @EntityGraph(attributePaths = ["order"])
+    fun findAllByStatusAndOrderStatusInOrderByIdAsc(
+        status: PaymentStatus,
+        orderStatuses: Collection<OrderStatus>,
+        limit: Limit,
     ): List<Payment>
 
     // 결과를 모르는 결제. 다른 워커가 잡은 행은 건너뛴다

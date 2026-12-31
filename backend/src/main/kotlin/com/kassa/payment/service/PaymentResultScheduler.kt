@@ -25,5 +25,8 @@ class PaymentResultScheduler(
     fun check() {
         val count = checker.checkStale(staleAfter)
         if (count > 0) log.info("결과를 모르던 결제 {}건 확정", count)
+
+        val refunded = checker.refundClosed()
+        if (refunded > 0) log.warn("닫힌 주문에 남은 결제 {}건 취소", refunded)
     }
 }

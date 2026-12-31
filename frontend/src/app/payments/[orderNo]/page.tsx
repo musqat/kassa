@@ -136,6 +136,19 @@ export default function PaymentPage() {
     );
   }
 
+  // 결과를 모르는 결제가 있는 주문은 결제 버튼 없이 안내만 표시
+  if (order.paymentInProgress) {
+    return (
+      <main className="mx-auto flex w-full max-w-[560px] flex-col items-start gap-4 px-5 py-14">
+        <h1 className="text-lg font-bold tracking-[0.08em]">결제</h1>
+        <p className="text-muted text-sm">결제 결과를 확인하고 있습니다</p>
+        <Link href={`/orders/${orderNo}`} className="text-xs underline">
+          주문 보기
+        </Link>
+      </main>
+    );
+  }
+
   return (
     <main className="mx-auto flex w-full max-w-[560px] flex-col gap-5 px-5 py-10 lg:py-14">
       <header className="flex flex-col gap-1">

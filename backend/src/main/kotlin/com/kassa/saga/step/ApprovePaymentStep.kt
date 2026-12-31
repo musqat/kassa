@@ -64,6 +64,11 @@ class ApprovePaymentStep(
             return settle(pending, order, now)
         }
 
+        // 회원 요청 없이 이어서 도는 실행은 승인을 새로 걸지 않음
+        if (context.resumed) {
+            return adopt(order, now)
+        }
+
         val payment = pending ?: paymentRepository.save(Payment(order.id!!, order.totalAmount))
 
         // 이미 승인된 건은 성공으로 친다. 실패로 보면 멀쩡한 결제를 보상으로 취소한다
@@ -105,6 +110,21 @@ class ApprovePaymentStep(
             throw GatewayTimeoutException("승인 결과를 아직 모릅니다")
         }
 
+        payment.approve(result.transactionId, result.method, result.amount, result.approvedAt ?: now)
+        paymentRepository.save(payment)
+
+        checkAmount(payment, order)
+        return payment.id.toString()
+    }
+
+    // 대행사에 승인이 있으면 그 결제를 받아 적고, 없으면 결제할 수 없는 주문으로 실패
+    private fun adopt(order: Order, now: Instant): String {
+        val result = gateway.getPayment(order.orderNo)
+        if (result == null || result.status != GatewayStatus.PAID) {
+            throw BusinessException(ErrorCode.ORDER_NOT_PAYABLE)
+        }
+
+        val payment = Payment(order.id!!, order.totalAmount)
         payment.approve(result.transactionId, result.method, result.amount, result.approvedAt ?: now)
         paymentRepository.save(payment)
 

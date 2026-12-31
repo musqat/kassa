@@ -210,14 +210,16 @@ class SagaCompensationTest : IntegrationTest() {
     }
 
     @Test
-    fun `멈춘 사가를 복구 스케줄러가 이어서 끝낸다`() {
+    fun `승인 전에 멈춘 사가는 복구가 승인을 새로 걸지 않고 주문을 닫는다`() {
         val orderNo = placeOrder()
         recorder.startOrFind(orderNo)
         clock.advance(Duration.ofMinutes(11))
         val count = recoveryService.recoverStuck(Duration.ZERO)
 
         assertThat(count).isEqualTo(1)
-        assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.PAID)
+        assertThat(gateway.confirmCalls.get()).isEqualTo(0)
+        assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.FAILED)
+        assertThat(instanceRepository.findByOrderNo(orderNo)!!.status).isEqualTo(SagaStatus.FAILED)
     }
 
     @Test
@@ -226,7 +228,7 @@ class SagaCompensationTest : IntegrationTest() {
         val orderNo = placeOrder()
         confirm(orderNo).andExpect { status { isAccepted() } }
 
-        // 첫 승인이 1번째 시도다. 복구가 상한까지 다시 걸고, 그다음 주기에 멈춘다
+        // 복구가 상한 바로 앞까지 다시 걸고, 상한 횟수째 집을 때 멈춘다
         repeat(SagaRecoveryService.MAX_ATTEMPTS) {
             clock.advance(Duration.ofMinutes(11))
             recoveryService.recoverStuck(Duration.ofMinutes(10))
@@ -234,8 +236,7 @@ class SagaCompensationTest : IntegrationTest() {
 
         val instance = instanceRepository.findByOrderNo(orderNo)!!
         assertThat(instance.status).isEqualTo(SagaStatus.NEEDS_ATTENTION)
-        val step = stepRepository.findAllBySagaInstanceIdOrderByIdAsc(instance.id!!).last()
-        assertThat(step.attemptCount).isEqualTo(SagaRecoveryService.MAX_ATTEMPTS)
+        assertThat(instance.recoveryCount).isEqualTo(SagaRecoveryService.MAX_ATTEMPTS)
 
         // 결과를 모르니 취소를 부르지 않는다. 결제는 확인 대기로, 주문은 결제 전으로 남는다
         val order = orderRepository.findByOrderNo(orderNo)!!

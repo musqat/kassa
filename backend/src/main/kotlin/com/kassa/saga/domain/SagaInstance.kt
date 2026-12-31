@@ -40,8 +40,17 @@ class SagaInstance(
     var updatedAt: Instant = Instant.now()
         protected set
 
-    /** 갱신 시각만 민다. 복구가 집었다는 표시 */
+    var recoveryCount: Int = 0
+        protected set
+
+    /** 갱신 시각만 민다 */
     fun touch(now: Instant) {
+        updatedAt = now
+    }
+
+    /** 복구가 집었다는 표시. 횟수를 세고 갱신 시각을 민다 */
+    fun claimForRecovery(now: Instant) {
+        recoveryCount += 1
         updatedAt = now
     }
 
