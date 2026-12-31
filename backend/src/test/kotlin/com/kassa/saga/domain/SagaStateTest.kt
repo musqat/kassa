@@ -91,6 +91,26 @@ class SagaStateTest {
     }
 
     @Test
+    fun `멈춘 사가를 관리자가 정리하면 FAILED 가 된다`() {
+        val saga = instance()
+        saga.giveUp(now)
+        saga.abandon(later)
+
+        assertThat(saga.status).isEqualTo(SagaStatus.FAILED)
+        assertThat(saga.updatedAt).isEqualTo(later)
+    }
+
+    @Test
+    fun `끝난 사가는 정리할 수 없다`() {
+        val saga = instance()
+        saga.complete(now)
+
+        assertThatThrownBy { saga.abandon(later) }
+            .isInstanceOf(IllegalStateException::class.java)
+            .hasMessageContaining("COMPLETED")
+    }
+
+    @Test
     fun `되돌리기 중이 아닌 사가는 마칠 수 없다`() {
         val saga = instance()
 

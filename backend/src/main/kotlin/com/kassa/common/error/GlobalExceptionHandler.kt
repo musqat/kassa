@@ -1,6 +1,8 @@
 package com.kassa.common.error
 
 import com.kassa.common.trace.REQUEST_ID
+import com.kassa.payment.gateway.GatewayException
+import com.kassa.payment.gateway.GatewayTimeoutException
 import org.slf4j.LoggerFactory
 import org.slf4j.MDC
 import org.springframework.http.ProblemDetail
@@ -68,6 +70,14 @@ class GlobalExceptionHandler {
         log.error("메일 발송 실패", e)
 
         return problemOf(ErrorCode.MAIL_SEND_FAILED)
+    }
+
+    /** 대행사 거절·무응답 */
+    @ExceptionHandler(GatewayException::class, GatewayTimeoutException::class)
+    fun handleGateway(e: RuntimeException): ProblemDetail {
+        log.error("대행사 요청 실패", e)
+
+        return problemOf(ErrorCode.GATEWAY_UNAVAILABLE)
     }
 
     /**

@@ -52,6 +52,7 @@ enum class ErrorCode(
     ORDER_NOT_PAYABLE(HttpStatus.CONFLICT, "PAY_002", "결제할 수 없는 주문입니다"),
     PAYMENT_REJECTED(HttpStatus.CONFLICT, "PAY_003", "결제가 거절됐습니다"),
     PAYMENT_CLOSED(HttpStatus.CONFLICT, "PAY_004", "결제가 끝난 주문입니다. 장바구니에서 다시 주문하세요"),
+    GATEWAY_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "PAY_005", "결제 대행사 요청이 실패했습니다. 잠시 뒤 다시 시도하세요"),
 
     // 인증 에러
     UNAUTHORIZED(HttpStatus.UNAUTHORIZED, "AUTH_001", "로그인이 필요합니다"),

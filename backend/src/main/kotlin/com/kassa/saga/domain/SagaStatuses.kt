@@ -5,6 +5,7 @@ package com.kassa.saga.domain
 //         ├ 재시도 상한 ─▶ NEEDS_ATTENTION
 //         └ 실패 ─▶ COMPENSATING ─ 다 되돌림 ─▶ FAILED
 //                              └ 되돌리기 실패 ─▶ NEEDS_ATTENTION
+// RUNNING · NEEDS_ATTENTION ─ 관리자 정리 ─▶ FAILED
 enum class SagaStatus {
     /** 실행 중 */
     RUNNING,

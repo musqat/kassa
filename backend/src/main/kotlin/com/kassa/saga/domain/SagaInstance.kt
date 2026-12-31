@@ -83,6 +83,14 @@ class SagaInstance(
         updatedAt = now
     }
 
+    /** 관리자 정리 저장. RUNNING · NEEDS_ATTENTION 에서만 */
+    fun abandon(now: Instant) {
+        check(status == SagaStatus.RUNNING || status == SagaStatus.NEEDS_ATTENTION) { "정리할 수 없는 상태입니다: $status" }
+
+        status = SagaStatus.FAILED
+        updatedAt = now
+    }
+
     /** 재시도 중단 저장. COMPENSATING 에서만 */
     fun needsAttention(now: Instant) {
         check(status == SagaStatus.COMPENSATING) { "되돌리기 중이 아닙니다: $status" }

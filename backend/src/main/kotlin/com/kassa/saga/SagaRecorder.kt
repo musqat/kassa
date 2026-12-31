@@ -114,6 +114,13 @@ class SagaRecorder(
         instanceRepository.save(instance)
     }
 
+    // 관리자가 정리한 사가 저장
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    fun abandon(instance: SagaInstance) {
+        instance.abandon(Instant.now(clock))
+        instanceRepository.save(instance)
+    }
+
     // 보상이 거듭 실패해 멈춘 사가 저장
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     fun needsAttention(instance: SagaInstance) {
