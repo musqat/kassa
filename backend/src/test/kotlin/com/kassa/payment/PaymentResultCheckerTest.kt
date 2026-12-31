@@ -8,12 +8,14 @@ import com.kassa.common.security.TokenIssuer
 import com.kassa.order.domain.Order
 import com.kassa.order.domain.OrderStatus
 import com.kassa.order.repository.OrderRepository
+import com.kassa.order.service.OrderService
 import com.kassa.payment.domain.PaymentStatus
 import com.kassa.payment.gateway.FakePaymentGateway
 import com.kassa.payment.gateway.GatewayStatus
 import com.kassa.payment.repository.PaymentRepository
 import com.kassa.payment.service.PaymentResultChecker
 import com.kassa.payment.service.PaymentResultRecorder
+import com.kassa.saga.SagaRecorder
 import com.kassa.saga.SagaRecoveryService
 import com.kassa.saga.domain.SagaStatus
 import com.kassa.saga.repository.SagaInstanceRepository
@@ -82,6 +84,12 @@ class PaymentResultCheckerTest : IntegrationTest() {
 
     @Autowired
     private lateinit var clock: MutableClock
+
+    @Autowired
+    private lateinit var sagaRecorder: SagaRecorder
+
+    @Autowired
+    private lateinit var orderService: OrderService
 
     private val staleAfter: Duration = Duration.ofMinutes(3)
 
@@ -243,6 +251,53 @@ class PaymentResultCheckerTest : IntegrationTest() {
             jsonPath("$.status") { value("PENDING") }
             jsonPath("$.paymentInProgress") { value(true) }
         }
+    }
+
+    /** 주문은 닫혔는데 결제는 결과를 모르는 채 남은 상태 */
+    private fun closedWithUnknownPayment(): String {
+        val orderNo = placeOrder()
+        timeoutOnConfirm(orderNo)
+        sagaRecorder.abandon(instanceRepository.findByOrderNo(orderNo)!!)
+        orderService.closeFailed(orderNo)
+        gateway.plant(orderNo, 12_600, Instant.now())
+        clock.advance(Duration.ofMinutes(4))
+
+        return orderNo
+    }
+
+    @Test
+    fun `닫힌 주문에 승인이 확정된 결제는 대행사에서 취소한다`() {
+        val orderNo = closedWithUnknownPayment()
+        checker.checkStale(staleAfter)
+        assertThat(paymentOf(orderNo).status).isEqualTo(PaymentStatus.PAID)
+
+        val refunded = checker.refundClosed()
+
+        assertThat(refunded).isEqualTo(1)
+        assertThat(paymentOf(orderNo).status).isEqualTo(PaymentStatus.CANCELED)
+        assertThat(gateway.getPayment(orderNo)!!.status).isEqualTo(GatewayStatus.CANCELED)
+    }
+
+    @Test
+    fun `닫힌 주문의 결제 취소가 실패하면 다음 주기에 다시 취소한다`() {
+        val orderNo = closedWithUnknownPayment()
+        checker.checkStale(staleAfter)
+        gateway.cancelFailCount = 1
+
+        assertThat(checker.refundClosed()).isEqualTo(0)
+        assertThat(paymentOf(orderNo).status).isEqualTo(PaymentStatus.PAID)
+
+        assertThat(checker.refundClosed()).isEqualTo(1)
+        assertThat(paymentOf(orderNo).status).isEqualTo(PaymentStatus.CANCELED)
+    }
+
+    @Test
+    fun `결제 완료된 주문의 결제는 취소하지 않는다`() {
+        val orderNo = placeOrder()
+        confirm(orderNo)
+
+        assertThat(checker.refundClosed()).isEqualTo(0)
+        assertThat(paymentOf(orderNo).status).isEqualTo(PaymentStatus.PAID)
     }
 
     @Test

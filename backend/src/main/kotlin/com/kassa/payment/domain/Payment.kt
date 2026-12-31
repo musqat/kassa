@@ -1,12 +1,16 @@
 package com.kassa.payment.domain
 
+import com.kassa.order.domain.Order
 import jakarta.persistence.Column
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
+import jakarta.persistence.FetchType
 import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
+import jakarta.persistence.JoinColumn
+import jakarta.persistence.ManyToOne
 import java.time.Instant
 
 @Entity
@@ -19,7 +23,14 @@ class Payment(
     var id: Long? = null
         protected set
 
+    @Column(name = "order_id")
     var orderId: Long = orderId
+        protected set
+
+    // 주문 상태로 결제를 찾을 때 쓰는 읽기 전용 연관. 저장은 orderId
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "order_id", insertable = false, updatable = false)
+    var order: Order? = null
         protected set
 
     var amount: Long = amount
