@@ -118,6 +118,21 @@ class InboxWorkerTest : IntegrationTest() {
     }
 
     @Test
+    fun `승인 응답이 끊긴 뒤 온 웹훅은 승인을 다시 걸지 않고 주문을 확정한다`() {
+        val orderNo = placeOrder()
+        gateway.nextResult = FakePaymentGateway.Outcome.TIMEOUT
+        confirm(orderNo)
+        gateway.plant(orderNo, 12_600, Instant.now())
+        sendWebhook(orderNo)
+
+        processor.processPending()
+
+        assertThat(gateway.confirmCalls.get()).isEqualTo(1)
+        assertThat(inbox().status).isEqualTo(InboxStatus.DONE)
+        assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.PAID)
+    }
+
+    @Test
     fun `승인보다 먼저 온 웹훅은 RECEIVED 로 남는다`() {
         val orderNo = placeOrder()
         sendWebhook(orderNo)
