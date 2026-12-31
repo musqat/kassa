@@ -3,6 +3,7 @@ package com.kassa.saga.step
 import com.kassa.common.error.BusinessException
 import com.kassa.common.error.ErrorCode
 import com.kassa.order.domain.Order
+import com.kassa.order.domain.OrderStatus
 import com.kassa.order.repository.OrderRepository
 import com.kassa.payment.domain.Payment
 import com.kassa.payment.domain.PaymentStatus
@@ -48,6 +49,11 @@ class ApprovePaymentStep(
         if (settled != null) {
             checkAmount(settled, order)
             return settled.id.toString()
+        }
+
+        // 취소 · 만료로 닫힌 주문에는 승인을 걸지 않음
+        if (order.status == OrderStatus.CANCELED || order.status == OrderStatus.FAILED) {
+            throw BusinessException(ErrorCode.ORDER_NOT_PAYABLE)
         }
 
         // 재시도면 앞서 만든 행을 다시 쓴다. 매번 만들면 REQUESTED 가 쌓인다

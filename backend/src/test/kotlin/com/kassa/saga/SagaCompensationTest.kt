@@ -388,6 +388,21 @@ class SagaCompensationTest : IntegrationTest() {
     }
 
     @Test
+    fun `만료된 주문에 승인하면 대행사를 부르지 않고 409 PAY_002`() {
+        val orderNo = placeOrder()
+        clock.advance(Duration.ofMinutes(31))
+        orderService.expireOverdue(expiry) { instanceRepository.existsByOrderNoAndStatusNot(it, SagaStatus.FAILED) }
+
+        confirm(orderNo).andExpect {
+            status { isConflict() }
+            jsonPath("$.code") { value("PAY_002") }
+        }
+
+        assertThat(gateway.confirmCalls.get()).isEqualTo(0)
+        assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.FAILED)
+    }
+
+    @Test
     fun `사가가 실패로 끝났는데 닫히지 않은 주문은 만료된다`() {
         val orderNo = placeOrder()
         val instance = recorder.startOrFind(orderNo)
