@@ -69,7 +69,7 @@ class Payment(
         check(status == PaymentStatus.REQUESTED) { "실패로 돌릴 수 없는 상태입니다: $status" }
 
         status = PaymentStatus.FAILED
-        failReason = reason
+        failReason = reason.take(255)
     }
 
     /** 취소 저장. PAID 에서만. 대행사 취소가 끝난 뒤 */

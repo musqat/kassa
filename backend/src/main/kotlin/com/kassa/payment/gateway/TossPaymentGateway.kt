@@ -7,8 +7,8 @@ import java.util.Optional
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.stereotype.Component
-import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestClient
+import org.springframework.web.client.RestClientException
 import org.springframework.web.client.RestClientResponseException
 import tools.jackson.databind.ObjectMapper
 
@@ -83,7 +83,8 @@ class TossPaymentGateway(
             if (e.status == 404) {
                 return null
             }
-            throw e
+            // 조회가 실패하면 결제가 있는지 알 수 없음
+            throw GatewayTimeoutException(e.message ?: "조회 실패")
         }
     }
 
@@ -189,21 +190,22 @@ class TossPaymentGateway(
     }
 
     /**
-     * 실패를 셋으로 나눈다. 응답이 없으면 GatewayTimeoutException,
-     * 토스가 거절하면 TossApiException, 그 밖은 그대로 올린다
+     * 실패를 둘로 나눈다. 토스가 오류 상태로 답하면 TossApiException,
+     * 응답이 없거나 읽을 수 없으면 GatewayTimeoutException
      */
     private fun <T> call(block: () -> T): T =
         try {
             block()
-        } catch (e: ResourceAccessException) {
-            throw GatewayTimeoutException(e.message ?: "토스 응답 없음")
         } catch (e: RestClientResponseException) {
-            val error = e.getResponseBodyAs(TossError::class.java)
+            // 본문이 JSON 이 아니면 코드 없이 상태만 남김
+            val error = runCatching { e.getResponseBodyAs(TossError::class.java) }.getOrNull()
             throw TossApiException(
                 code = error?.code ?: "UNKNOWN",
                 status = e.statusCode.value(),
                 message = error?.message ?: e.message ?: "토스 요청 실패",
             )
+        } catch (e: RestClientException) {
+            throw GatewayTimeoutException(e.message ?: "토스 응답 없음")
         }
 
     companion object {

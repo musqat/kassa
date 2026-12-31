@@ -248,6 +248,22 @@ class SagaFlowTest : IntegrationTest() {
     }
 
     @Test
+    fun `승인 응답이 입금 대기면 409 PAY_003 이고 주문은 결제 완료가 되지 않는다`() {
+        gateway.nextResult = FakePaymentGateway.Outcome.WAITING
+        val orderNo = placeOrder()
+
+        confirm(orderNo).andExpect {
+            status { isConflict() }
+            jsonPath("$.code") { value("PAY_003") }
+        }
+
+        val order = orderRepository.findByOrderNoAndUserId(orderNo, userId)!!
+        assertThat(order.status).isEqualTo(OrderStatus.FAILED)
+        assertThat(paymentRepository.findAllByOrderIdOrderByIdDesc(order.id!!).map { it.status })
+            .containsExactly(PaymentStatus.FAILED)
+    }
+
+    @Test
     fun `실패로 끝난 주문에 다시 승인하면 409 PAY_004 이고 결제는 늘지 않는다`() {
         gateway.nextResult = FakePaymentGateway.Outcome.FAIL
         val orderNo = placeOrder()

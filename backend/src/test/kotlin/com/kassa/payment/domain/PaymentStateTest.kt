@@ -74,4 +74,11 @@ class PaymentStateTest {
         assertThat(first).isEqualTo("key-1")
         assertThat(second).isEqualTo("key-1")
     }
+
+    @Test
+    fun `긴 실패 사유는 255자까지만 남는다`() {
+        val payment = payment()
+        payment.fail("가".repeat(300))
+        assertThat(payment.failReason).hasSize(255)
+    }
 }

@@ -27,6 +27,9 @@ class FakePaymentGateway(private val clock: Clock) : PaymentGateway {
 
         /** 결과를 모르는 실패 */
         TIMEOUT,
+
+        /** 승인 없이 입금 대기로 끝나는 응답 */
+        WAITING,
     }
 
     private val registered = ConcurrentHashMap<String, Long>()
@@ -92,6 +95,11 @@ class FakePaymentGateway(private val clock: Clock) : PaymentGateway {
         when (nextResult) {
             Outcome.TIMEOUT -> throw GatewayTimeoutException("응답이 없습니다")
             Outcome.FAIL -> throw GatewayException("승인이 거절됐습니다", "FAKE_DECLINED")
+            Outcome.WAITING -> {
+                val waiting = paid(orderNo, amount, Instant.now(clock)).copy(status = GatewayStatus.READY, approvedAt = null)
+                payments[orderNo] = waiting
+                return waiting
+            }
             Outcome.SUCCESS -> Unit
         }
 

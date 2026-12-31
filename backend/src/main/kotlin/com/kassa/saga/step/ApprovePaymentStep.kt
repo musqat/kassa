@@ -83,6 +83,13 @@ class ApprovePaymentStep(
             throw e
         }
 
+        // 입금 대기처럼 승인으로 끝나지 않은 응답은 거절로 처리
+        if (result.status != GatewayStatus.PAID) {
+            payment.fail("승인되지 않은 상태: ${result.status}")
+            paymentRepository.save(payment)
+            throw GatewayException("승인되지 않은 결제입니다", result.status.name)
+        }
+
         payment.approve(result.transactionId, result.method, result.amount, result.approvedAt ?: now)
         paymentRepository.save(payment)
 

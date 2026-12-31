@@ -27,8 +27,17 @@ class TossResponseMappingTest {
         objectMapper = JsonMapper.builder().build(),
     )
 
+    private fun lookupAnswers(status: HttpStatus, code: String) {
+        server.expect(requestTo("$BASE_URL/v1/payments/orders/$ORDER_NO"))
+            .andRespond(
+                withStatus(status)
+                    .contentType(MediaType.APPLICATION_JSON)
+                    .body("""{"code":"$code","message":"토스 응답"}"""),
+            )
+    }
+
     private fun confirm() = gateway.confirmPayment(
-        orderNo = "20261129-AAAAAAAA",
+        orderNo = ORDER_NO,
         amount = 12_600,
         idempotencyKey = "key-1",
         approvalToken = "payment-key-1",
@@ -53,6 +62,40 @@ class TossResponseMappingTest {
     @Test
     fun `토스 서버 오류는 결과를 모르는 것으로 본다`() {
         confirmAnswers(HttpStatus.INTERNAL_SERVER_ERROR, "FAILED_INTERNAL_SYSTEM_PROCESSING")
+
+        assertThatThrownBy { confirm() }.isInstanceOf(GatewayTimeoutException::class.java)
+    }
+
+    @Test
+    fun `JSON 이 아닌 서버 오류 응답도 결과를 모르는 것으로 본다`() {
+        server.expect(requestTo("$BASE_URL/v1/payments/confirm"))
+            .andRespond(
+                withStatus(HttpStatus.BAD_GATEWAY)
+                    .contentType(MediaType.TEXT_HTML)
+                    .body("<html><body>502 Bad Gateway</body></html>"),
+            )
+
+        assertThatThrownBy { confirm() }.isInstanceOf(GatewayTimeoutException::class.java)
+    }
+
+    @Test
+    fun `조회에 서버 오류가 오면 결과를 모르는 것으로 본다`() {
+        lookupAnswers(HttpStatus.INTERNAL_SERVER_ERROR, "FAILED_INTERNAL_SYSTEM_PROCESSING")
+
+        assertThatThrownBy { gateway.getPayment(ORDER_NO) }.isInstanceOf(GatewayTimeoutException::class.java)
+    }
+
+    @Test
+    fun `조회에 없는 결제라는 답이 오면 결제가 없는 것으로 본다`() {
+        lookupAnswers(HttpStatus.NOT_FOUND, "NOT_FOUND_PAYMENT")
+
+        assertThat(gateway.getPayment(ORDER_NO)).isNull()
+    }
+
+    @Test
+    fun `이미 처리된 결제라는 답 뒤 조회가 실패하면 결과를 모르는 것으로 본다`() {
+        confirmAnswers(HttpStatus.BAD_REQUEST, "ALREADY_PROCESSED_PAYMENT")
+        lookupAnswers(HttpStatus.INTERNAL_SERVER_ERROR, "FAILED_INTERNAL_SYSTEM_PROCESSING")
 
         assertThatThrownBy { confirm() }.isInstanceOf(GatewayTimeoutException::class.java)
     }
@@ -86,5 +129,6 @@ class TossResponseMappingTest {
 
     private companion object {
         const val BASE_URL = "https://api.tosspayments.com"
+        const val ORDER_NO = "20261129-AAAAAAAA"
     }
 }
