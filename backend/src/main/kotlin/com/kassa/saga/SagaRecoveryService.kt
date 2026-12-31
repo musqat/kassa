@@ -24,7 +24,7 @@ class SagaRecoveryService(
 ) {
 
     // 멈춘 사가를 가져와 다시 돌린다. 리턴은 가져온 건수
-    // 승인 전에 끊긴 사가는 결제창 토큰이 없어 다시 승인을 못 걸고, 만료 뒤 정리된다
+    // 결제 기록 없이 멈춘 사가는 승인을 새로 걸지 않고 대행사에 승인이 없으면 주문을 닫는다
     fun recoverStuck(stuckAfter: Duration): Int {
         val cutoff = Instant.now(clock).minus(stuckAfter)
         // 보상 도중 멈춘 사가도 같이 가져와 남은 보상을 잇는다
@@ -40,7 +40,7 @@ class SagaRecoveryService(
 
             val order = orderRepository.findByOrderNo(instance.orderNo) ?: continue
             try {
-                orchestrator.start(instance.orderNo, order.userId, null)
+                orchestrator.start(instance.orderNo, order.userId, null, resumed = true)
             } catch (e: Exception) {
                 // 남은 보상을 마치고 닫힌 사가는 실패가 아니다
                 val closed = e is BusinessException && e.errorCode == ErrorCode.PAYMENT_CLOSED

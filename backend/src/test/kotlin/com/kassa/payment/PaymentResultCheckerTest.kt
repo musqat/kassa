@@ -254,6 +254,39 @@ class PaymentResultCheckerTest : IntegrationTest() {
     }
 
     @Test
+    fun `승인 기록이 없다고 정해진 뒤 복구는 승인을 새로 걸지 않고 주문을 닫는다`() {
+        val orderNo = placeOrder()
+        timeoutOnConfirm(orderNo)
+        clock.advance(Duration.ofMinutes(11))
+        checker.checkStale(staleAfter)
+
+        recoveryService.recoverStuck(Duration.ofMinutes(10))
+
+        assertThat(gateway.confirmCalls.get()).isEqualTo(1)
+        assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.FAILED)
+        assertThat(instanceRepository.findByOrderNo(orderNo)!!.status).isEqualTo(SagaStatus.FAILED)
+        assertThat(paymentRepository.count()).isEqualTo(1)
+    }
+
+    @Test
+    fun `결제 기록이 실패로 정해진 뒤 대행사에 승인이 있으면 복구가 그 결제로 주문을 확정한다`() {
+        val orderNo = placeOrder()
+        timeoutOnConfirm(orderNo)
+        clock.advance(Duration.ofMinutes(4))
+        checker.checkStale(staleAfter)
+        gateway.plant(orderNo, 12_600, Instant.now())
+        clock.advance(Duration.ofMinutes(11))
+
+        recoveryService.recoverStuck(Duration.ofMinutes(10))
+
+        assertThat(gateway.confirmCalls.get()).isEqualTo(1)
+        val order = orderRepository.findByOrderNo(orderNo)!!
+        assertThat(order.status).isEqualTo(OrderStatus.PAID)
+        assertThat(paymentRepository.findAllByOrderIdOrderByIdDesc(order.id!!).map { it.status })
+            .containsExactly(PaymentStatus.PAID, PaymentStatus.FAILED)
+    }
+
+    @Test
     fun `회원이 여러 번 다시 시도한 결제도 승인이 확인되면 복구가 주문을 확정한다`() {
         val orderNo = placeOrder()
         gateway.nextResult = FakePaymentGateway.Outcome.TIMEOUT

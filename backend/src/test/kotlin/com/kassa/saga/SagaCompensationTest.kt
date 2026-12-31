@@ -210,14 +210,16 @@ class SagaCompensationTest : IntegrationTest() {
     }
 
     @Test
-    fun `멈춘 사가를 복구 스케줄러가 이어서 끝낸다`() {
+    fun `승인 전에 멈춘 사가는 복구가 승인을 새로 걸지 않고 주문을 닫는다`() {
         val orderNo = placeOrder()
         recorder.startOrFind(orderNo)
         clock.advance(Duration.ofMinutes(11))
         val count = recoveryService.recoverStuck(Duration.ZERO)
 
         assertThat(count).isEqualTo(1)
-        assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.PAID)
+        assertThat(gateway.confirmCalls.get()).isEqualTo(0)
+        assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.FAILED)
+        assertThat(instanceRepository.findByOrderNo(orderNo)!!.status).isEqualTo(SagaStatus.FAILED)
     }
 
     @Test

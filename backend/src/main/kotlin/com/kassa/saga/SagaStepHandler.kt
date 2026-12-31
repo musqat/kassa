@@ -19,6 +19,8 @@ data class SagaContext(
     val orderNo: String,
     val userId: Long,
     val approvalToken: String?,
+    // 회원 요청 없이 이어서 실행하는지
+    val resumed: Boolean,
     // 지금 SagaStep 의 멱등키
     val idempotencyKey: () -> String,
     // 앞선 SagaStep 이 저장한 payload
