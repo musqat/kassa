@@ -1,14 +1,19 @@
 package com.kassa.payment.gateway
 
+import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.hamcrest.Matchers.startsWith
 import org.junit.jupiter.api.Test
 import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.test.web.client.MockRestServiceServer
+import org.springframework.test.web.client.match.MockRestRequestMatchers.queryParam
 import org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo
 import org.springframework.test.web.client.response.MockRestResponseCreators.withStatus
+import org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess
 import org.springframework.web.client.RestClient
 import tools.jackson.databind.json.JsonMapper
+import java.time.Instant
 
 // 토스 응답을 흉내 내 구현체의 해석을 확인한다. 실제 토스는 부르지 않는다
 class TossResponseMappingTest {
@@ -60,6 +65,24 @@ class TossResponseMappingTest {
             .isInstanceOf(GatewayException::class.java)
             .hasFieldOrPropertyWithValue("code", "REJECT_CARD_COMPANY")
     }
+
+    @Test
+    fun `거래 조회는 한 번에 받는 건수를 채우면 다음 묶음을 이어서 읽는다`() {
+        val firstPage = (1..TossPaymentGateway.TRANSACTIONS_PAGE).joinToString(",") { transaction(it) }
+        server.expect(requestTo(startsWith("$BASE_URL/v1/transactions")))
+            .andRespond(withSuccess("[$firstPage]", MediaType.APPLICATION_JSON))
+        server.expect(requestTo(startsWith("$BASE_URL/v1/transactions")))
+            .andExpect(queryParam("startingAfter", "tx-${TossPaymentGateway.TRANSACTIONS_PAGE}"))
+            .andRespond(withSuccess("[${transaction(TossPaymentGateway.TRANSACTIONS_PAGE + 1)}]", MediaType.APPLICATION_JSON))
+
+        val payments = gateway.findPayments(Instant.parse("2026-11-28T15:00:00Z"), Instant.parse("2026-11-29T15:00:00Z"))
+
+        assertThat(payments).hasSize(TossPaymentGateway.TRANSACTIONS_PAGE + 1)
+        server.verify()
+    }
+
+    private fun transaction(n: Int) =
+        """{"paymentKey":"pay-$n","orderId":"order-$n","transactionKey":"tx-$n","method":"카드","status":"DONE","transactionAt":"2026-11-29T10:00:00+09:00","amount":1000}"""
 
     private companion object {
         const val BASE_URL = "https://api.tosspayments.com"

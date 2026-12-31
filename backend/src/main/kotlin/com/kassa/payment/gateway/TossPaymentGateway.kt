@@ -3,6 +3,7 @@ package com.kassa.payment.gateway
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.Optional
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.stereotype.Component
@@ -157,13 +158,29 @@ class TossPaymentGateway(
             .body(TossPayment::class.java)!!
     }
 
-    /** 거래 조회. 읽기 제한시간이 긴 클라이언트를 쓴다 */
-    private fun transactions(startDate: String, endDate: String): List<TossTransaction> = call {
+    /** 거래 조회. 한 번에 받는 건수를 채우면 마지막 거래 뒤부터 이어서 읽는다 */
+    private fun transactions(startDate: String, endDate: String): List<TossTransaction> {
+        val all = mutableListOf<TossTransaction>()
+        var after: String? = null
+
+        do {
+            val page = transactionsPage(startDate, endDate, after)
+            all += page
+            after = page.lastOrNull()?.transactionKey
+        } while (page.size == TRANSACTIONS_PAGE)
+
+        return all
+    }
+
+    /** 거래 조회 한 번. 읽기 제한시간이 긴 클라이언트를 쓴다 */
+    private fun transactionsPage(startDate: String, endDate: String, after: String?): List<TossTransaction> = call {
         transactionsClient.get()
             .uri { builder ->
                 builder.path("/v1/transactions")
                     .queryParam("startDate", startDate)
                     .queryParam("endDate", endDate)
+                    .queryParam("limit", TRANSACTIONS_PAGE)
+                    .queryParamIfPresent("startingAfter", Optional.ofNullable(after))
                     .build()
             }
             .retrieve()
@@ -189,8 +206,11 @@ class TossPaymentGateway(
             )
         }
 
-    private companion object {
-        const val IDEMPOTENCY_KEY = "Idempotency-Key"
-        val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
+    companion object {
+        // 거래 조회 한 번에 받는 건수
+        const val TRANSACTIONS_PAGE = 1000
+
+        private const val IDEMPOTENCY_KEY = "Idempotency-Key"
+        private val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
     }
 }

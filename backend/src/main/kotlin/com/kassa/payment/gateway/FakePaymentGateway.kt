@@ -32,6 +32,9 @@ class FakePaymentGateway(private val clock: Clock) : PaymentGateway {
     private val registered = ConcurrentHashMap<String, Long>()
     private val payments = ConcurrentHashMap<String, GatewayPayment>()
 
+    // 주문번호 → 취소 시각
+    private val canceledAt = ConcurrentHashMap<String, Instant>()
+
     // 멱등키 → 그때 돌려준 결과. 같은 키로 다시 부르면 이 값을 그대로 준다
     private val byKey = ConcurrentHashMap<String, GatewayPayment>()
 
@@ -118,6 +121,7 @@ class FakePaymentGateway(private val clock: Clock) : PaymentGateway {
 
         val canceled = paid.copy(status = GatewayStatus.CANCELED)
         payments[orderNo] = canceled
+        canceledAt[orderNo] = Instant.now(clock)
         return canceled
     }
 
@@ -131,14 +135,17 @@ class FakePaymentGateway(private val clock: Clock) : PaymentGateway {
         return headers["webhook-id"]
     }
 
-    /** 승인 시각이 기간 안에 드는 결제 조회 */
+    /** 승인이나 취소가 기간 안에 있는 결제 조회. 토스 거래 조회처럼 거래 시각 기준 */
     override fun findPayments(from: Instant, to: Instant): List<GatewayPayment> =
-        payments.values.filter { it.approvedAt != null && it.approvedAt >= from && it.approvedAt < to }
+        payments.values.filter { within(it.approvedAt, from, to) || within(canceledAt[it.orderNo], from, to) }
+
+    private fun within(at: Instant?, from: Instant, to: Instant) = at != null && at >= from && at < to
 
     /** 저장한 결제와 스위치를 비운다 */
     fun reset() {
         registered.clear()
         payments.clear()
+        canceledAt.clear()
         byKey.clear()
         nextResult = Outcome.SUCCESS
         amountOverride = null

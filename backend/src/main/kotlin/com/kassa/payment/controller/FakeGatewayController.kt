@@ -40,7 +40,7 @@ class FakeGatewayController(private val gateway: FakePaymentGateway) {
 
     @Operation(
         summary = "대행사에만 있는 결제 만들기",
-        description = "대조가 MISSING_LOCAL 을 잡는지 볼 때. 우리 DB 에는 넣지 않는다",
+        description = "대조가 MISSING_LOCAL 을 잡는지 볼 때. 결제 테이블에는 넣지 않는다",
     )
     @PostMapping("/plant")
     fun plant(@RequestParam orderNo: String, @RequestParam amount: Long) {
