@@ -42,7 +42,7 @@ class OrderSagaOrchestrator(
             ?: throw SagaBusyException(orderNo)
 
         try {
-            run(orderNo, userId, approvalToken, instance)
+            run(orderNo, userId, approvalToken, instance, leaseToken)
         } finally {
             recorder.release(instance, leaseToken)
         }
@@ -53,10 +53,16 @@ class OrderSagaOrchestrator(
         userId: Long,
         approvalToken: String?,
         instance: SagaInstance,
+        leaseToken: String,
     ) {
         // 끝난 사가는 다시 돌지 않는다. SagaStep 을 또 실행하면 결제가 두 건 된다
         if (instance.status == SagaStatus.COMPLETED) {
             return
+        }
+
+        // 보상 도중 멈춘 사가는 남은 보상부터 마침
+        if (instance.status == SagaStatus.COMPENSATING) {
+            compensate(orderNo, userId, approvalToken, instance, leaseToken)
         }
 
         if (instance.status == SagaStatus.FAILED || instance.status == SagaStatus.NEEDS_ATTENTION){
@@ -64,6 +70,8 @@ class OrderSagaOrchestrator(
         }
 
         for (handler in steps) {
+            // 기한이 지나 임대를 잃었으면 다음 단계로 가지 않음
+            recorder.keepLease(instance, leaseToken)
             val step = recorder.beginStep(instance, handler.name)
             val context = contextFor(orderNo, userId, approvalToken, instance, step)
 
@@ -77,11 +85,7 @@ class OrderSagaOrchestrator(
                 // 타임아웃은 결과를 모르니 되돌리지 않는다. 확인 스케줄러가 정한 뒤 복구가 잇는다
                 if (e is GatewayTimeoutException) throw e
 
-                compensate(orderNo, userId, approvalToken, instance, step)
-
-                if (instance.status == SagaStatus.FAILED) {
-                    orderService.closeFailed(orderNo)
-                }
+                compensate(orderNo, userId, approvalToken, instance, leaseToken)
 
                 throw e
             }
@@ -91,18 +95,23 @@ class OrderSagaOrchestrator(
     }
 
     // 실패한 SagaStep 과 마친 SagaStep 을 역순으로 되돌린다(보상). 실패한 단계도 대행사에 남긴 것이 있으면 되돌림
-    // 하나라도 못 되돌리면 뒤는 손대지 않고 NEEDS_ATTENTION 으로 멈춘다
-    // 예외를 밖으로 던지지 않는다. 부른 쪽이 원래 예외를 던진다
+    // 다 되돌리면 주문을 닫는다. 하나라도 못 되돌리면 뒤는 손대지 않고 NEEDS_ATTENTION 으로 멈춘다
+    // 보상 실패는 밖으로 던지지 않는다. 부른 쪽이 원래 예외를 던진다
     private fun compensate(
         orderNo: String,
         userId: Long,
         approvalToken: String?,
         instance: SagaInstance,
-        failed: SagaStep,
+        leaseToken: String,
     ) {
-        recorder.startCompensating(instance)
+        // 임대를 잃은 실행은 되돌리기를 시작하지 않음
+        recorder.keepLease(instance, leaseToken)
+        if (instance.status == SagaStatus.RUNNING) {
+            recorder.startCompensating(instance)
+        }
+
         val targets = recorder.stepsOf(instance.id!!)
-            .filter { it.status == StepStatus.DONE || it.id == failed.id }
+            .filter { it.status == StepStatus.DONE || it.status == StepStatus.FAILED }
         for (step in targets.reversed()) {
             val handler = steps.first { it.name == step.stepName }
             val context = contextFor(orderNo, userId, approvalToken, instance, step)
@@ -118,6 +127,7 @@ class OrderSagaOrchestrator(
             }
         }
         recorder.compensated(instance)
+        orderService.closeFailed(orderNo)
     }
 
     // SagaStep 이 멱등키와 앞선 payload 를 읽는 통로

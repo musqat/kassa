@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { logIn, newAccount, signUpAndVerify, type Account } from "./helpers/account";
-import { chooseOutcome, orderFirstProduct, resetGateway } from "./helpers/shop";
+import { approveAtGateway, chooseOutcome, orderFirstProduct, resetGateway } from "./helpers/shop";
 
 // 재고가 넉넉한 상품으로 고른다. 머그컵은 재고가 1이라 동시성 테스트용이다
 const PRODUCT = "생수 2L 6입";
@@ -61,6 +61,22 @@ test("응답이 없으면 결제 확인 중으로 보이고 취소할 수 없다
   await expect(page.getByText("결제 확인 중")).toBeVisible();
   await expect(page.getByRole("button", { name: "주문 취소" })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "결제하기" })).toHaveCount(0);
+});
+
+test("결제 확인 중인 주문 상세는 결과가 정해지면 새로고침 없이 바뀐다", async ({ page }) => {
+  const orderNo = await orderFirstProduct(page, PRODUCT);
+  await chooseOutcome(page, "응답 없음");
+  await page.waitForURL(`/orders/${orderNo}`);
+  await expect(page.getByText("결제 확인 중")).toBeVisible();
+
+  const total = await page
+    .getByText("결제 금액", { exact: true })
+    .locator("xpath=following-sibling::span")
+    .innerText();
+  await approveAtGateway(orderNo, Number(total.replace(/\D/g, "")));
+
+  await expect(page.getByRole("button", { name: "결제 취소" })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByText("결제 확인 중")).toHaveCount(0);
 });
 
 test("금액이 다르면 승인되지 않고 주문이 닫힌다", async ({ page }) => {

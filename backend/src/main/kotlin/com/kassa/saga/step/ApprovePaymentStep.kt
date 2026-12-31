@@ -3,12 +3,15 @@ package com.kassa.saga.step
 import com.kassa.common.error.BusinessException
 import com.kassa.common.error.ErrorCode
 import com.kassa.order.domain.Order
+import com.kassa.order.domain.OrderStatus
 import com.kassa.order.repository.OrderRepository
 import com.kassa.payment.domain.Payment
 import com.kassa.payment.domain.PaymentStatus
 import com.kassa.payment.gateway.AlreadyPaidException
 import com.kassa.payment.gateway.GatewayException
 import com.kassa.payment.gateway.GatewayPayment
+import com.kassa.payment.gateway.GatewayStatus
+import com.kassa.payment.gateway.GatewayTimeoutException
 import com.kassa.payment.gateway.PaymentGateway
 import com.kassa.payment.repository.PaymentRepository
 import com.kassa.saga.SagaContext
@@ -48,9 +51,20 @@ class ApprovePaymentStep(
             return settled.id.toString()
         }
 
+        // 취소 · 만료로 닫힌 주문에는 승인을 걸지 않음
+        if (order.status == OrderStatus.CANCELED || order.status == OrderStatus.FAILED) {
+            throw BusinessException(ErrorCode.ORDER_NOT_PAYABLE)
+        }
+
         // 재시도면 앞서 만든 행을 다시 쓴다. 매번 만들면 REQUESTED 가 쌓인다
-        val payment = paymentRepository.findByOrderIdAndStatus(order.id!!, PaymentStatus.REQUESTED)
-            ?: paymentRepository.save(Payment(order.id!!, order.totalAmount))
+        val pending = paymentRepository.findByOrderIdAndStatus(order.id!!, PaymentStatus.REQUESTED)
+
+        // 결제창 토큰 없이 다시 돌면 승인을 다시 걸 수 없어 대행사에 결과 조회
+        if (pending != null && context.approvalToken == null) {
+            return settle(pending, order, now)
+        }
+
+        val payment = pending ?: paymentRepository.save(Payment(order.id!!, order.totalAmount))
 
         // 이미 승인된 건은 성공으로 친다. 실패로 보면 멀쩡한 결제를 보상으로 취소한다
         // 타임아웃은 잡지 않는다. REQUESTED 로 남아야 확인 스케줄러가 가져간다
@@ -73,6 +87,20 @@ class ApprovePaymentStep(
         paymentRepository.save(payment)
 
         // 사전 등록으로 한 번 막았지만 응답으로 다시 확인한다
+        checkAmount(payment, order)
+        return payment.id.toString()
+    }
+
+    // 결과를 모르는 승인을 대행사 조회로 확정. 승인 기록이 없으면 결과 확인 스케줄러를 기다림
+    private fun settle(payment: Payment, order: Order, now: Instant): String {
+        val result = gateway.getPayment(order.orderNo)
+        if (result == null || result.status != GatewayStatus.PAID) {
+            throw GatewayTimeoutException("승인 결과를 아직 모릅니다")
+        }
+
+        payment.approve(result.transactionId, result.method, result.amount, now)
+        paymentRepository.save(payment)
+
         checkAmount(payment, order)
         return payment.id.toString()
     }

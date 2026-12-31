@@ -193,11 +193,12 @@ class CancelPaidOrderTest : IntegrationTest() {
     }
 
     @Test
-    fun `대행사 취소가 실패하면 주문도 결제도 그대로다`() {
+    fun `대행사 취소가 실패하면 503 PAY_005 이고 주문도 결제도 그대로다`() {
         val orderNo = paidOrder()
         gateway.cancelFailCount = 1
         cancel(orderNo).andExpect {
-            status { isInternalServerError() }
+            status { isServiceUnavailable() }
+            jsonPath("$.code") { value("PAY_005") }
         }
 
         val order = orderRepository.findByOrderNoAndUserId(orderNo, userId)!!
@@ -211,7 +212,7 @@ class CancelPaidOrderTest : IntegrationTest() {
         val orderNo = paidOrder()
         gateway.cancelFailCount = 1
 
-        cancel(orderNo).andExpect { status { isInternalServerError() } }
+        cancel(orderNo).andExpect { status { isServiceUnavailable() } }
         val firstKey = paymentOf(orderNo).cancelIdempotencyKey
 
         cancel(orderNo).andExpect { status { isNoContent() } }

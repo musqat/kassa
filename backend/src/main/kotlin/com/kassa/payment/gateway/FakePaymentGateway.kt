@@ -6,6 +6,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Profile
@@ -52,6 +53,9 @@ class FakePaymentGateway(private val clock: Clock) : PaymentGateway {
 
     private val held = AtomicReference<Hold?>(null)
 
+    /** 승인 요청을 받은 횟수 */
+    val confirmCalls = AtomicInteger()
+
     /** 풀어 줄 때까지 붙잡을 다음 승인. 동시 승인 재현용 */
     fun holdNextConfirm(): Hold = Hold().also { held.set(it) }
 
@@ -71,6 +75,7 @@ class FakePaymentGateway(private val clock: Clock) : PaymentGateway {
         idempotencyKey: String,
         approvalToken: String?,
     ): GatewayPayment {
+        confirmCalls.incrementAndGet()
         held.getAndSet(null)?.pass()
 
         // 같은 키로 다시 오면 처리하지 않고 먼저 준 답을 그대로 준다
@@ -140,6 +145,7 @@ class FakePaymentGateway(private val clock: Clock) : PaymentGateway {
         cancelFailCount = 0
         preRegisterFails = false
         held.getAndSet(null)?.release()
+        confirmCalls.set(0)
     }
 
     /** 대행사 쪽에만 결제 생성. 기록 대조 테스트용 */

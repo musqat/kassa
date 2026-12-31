@@ -8,6 +8,8 @@ import com.kassa.common.security.TokenIssuer
 import com.kassa.order.domain.OrderStatus
 import com.kassa.order.repository.OrderRepository
 import com.kassa.payment.gateway.FakePaymentGateway
+import com.kassa.saga.SagaRecorder
+import com.kassa.saga.repository.SagaInstanceRepository
 import com.kassa.support.IntegrationTest
 import com.kassa.user.domain.Role
 import com.kassa.user.domain.User
@@ -41,6 +43,8 @@ class InboxWorkerTest : IntegrationTest() {
     @Autowired private lateinit var tokenIssuer: TokenIssuer
     @MockitoSpyBean private lateinit var gateway: FakePaymentGateway
     @Autowired private lateinit var processor: InboxProcessor
+    @Autowired private lateinit var instanceRepository: SagaInstanceRepository
+    @Autowired private lateinit var sagaRecorder: SagaRecorder
 
     private lateinit var water: Product
     private lateinit var token: String
@@ -113,6 +117,43 @@ class InboxWorkerTest : IntegrationTest() {
         val count = processor.processPending()
 
         assertThat(count).isEqualTo(1)
+        assertThat(inbox().status).isEqualTo(InboxStatus.DONE)
+        assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.PAID)
+    }
+
+    @Test
+    fun `승인 응답이 끊긴 뒤 온 웹훅은 승인을 다시 걸지 않고 주문을 확정한다`() {
+        val orderNo = placeOrder()
+        gateway.nextResult = FakePaymentGateway.Outcome.TIMEOUT
+        confirm(orderNo)
+        gateway.plant(orderNo, 12_600, Instant.now())
+        sendWebhook(orderNo)
+
+        processor.processPending()
+
+        assertThat(gateway.confirmCalls.get()).isEqualTo(1)
+        assertThat(inbox().status).isEqualTo(InboxStatus.DONE)
+        assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.PAID)
+    }
+
+    @Test
+    fun `다른 실행이 처리 중인 주문의 웹훅은 시도 횟수를 쓰지 않고 다음 주기에 처리된다`() {
+        val orderNo = placeOrder()
+        gateway.nextResult = FakePaymentGateway.Outcome.TIMEOUT
+        confirm(orderNo)
+        gateway.plant(orderNo, 12_600, Instant.now())
+        val instance = instanceRepository.findByOrderNo(orderNo)!!
+        sagaRecorder.acquire(instance, "other-run")
+        sendWebhook(orderNo)
+
+        processor.processPending()
+
+        assertThat(inbox().status).isEqualTo(InboxStatus.RECEIVED)
+        assertThat(inbox().attemptCount).isEqualTo(0)
+
+        sagaRecorder.release(instance, "other-run")
+        processor.processPending()
+
         assertThat(inbox().status).isEqualTo(InboxStatus.DONE)
         assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.PAID)
     }

@@ -4,11 +4,13 @@ import com.kassa.saga.domain.SagaInstance
 import com.kassa.saga.domain.SagaStatus
 import com.kassa.saga.domain.SagaStep
 import com.kassa.saga.repository.SagaInstanceRepository
+import com.kassa.saga.repository.SagaLeaseRepository
 import com.kassa.saga.repository.SagaStepRepository
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
 import java.util.UUID
+import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.data.domain.Limit
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Propagation
@@ -20,32 +22,49 @@ import org.springframework.transaction.annotation.Transactional
 class SagaRecorder(
     private val instanceRepository: SagaInstanceRepository,
     private val stepRepository: SagaStepRepository,
+    private val leaseRepository: SagaLeaseRepository,
     private val clock: Clock,
 ) {
 
-    // 사가 확보. 주문번호당 하나
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    // 사가 확보. 주문번호당 하나. 동시에 만들면 유니크 제약에 걸린 쪽이 먼저 만든 행을 읽음
+    // 트랜잭션 밖에서 실행. 저장이 실패해도 다시 읽을 수 있음
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     fun startOrFind(orderNo: String): SagaInstance {
-        instanceRepository.insertIfAbsent(SAGA_TYPE, orderNo, Instant.now(clock))
-        return instanceRepository.findByOrderNo(orderNo)!!
+        instanceRepository.findByOrderNo(orderNo)?.let { return it }
+
+        val instance = SagaInstance(SAGA_TYPE, orderNo).apply { touch(Instant.now(clock)) }
+        return try {
+            instanceRepository.save(instance)
+        } catch (e: DataIntegrityViolationException) {
+            instanceRepository.findByOrderNo(orderNo) ?: throw e
+        }
     }
 
     // 실행 임대 확보. 잡으면 최신 상태로 다시 읽은 사가, 다른 실행이 잡고 있으면 null
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     fun acquire(instance: SagaInstance, token: String): SagaInstance? {
         val now = Instant.now(clock)
-        val taken = instanceRepository.acquireLease(instance.id!!, token, now.plus(LEASE), now)
-        if (taken == 0) {
+        val lease = leaseRepository.findWithLockById(instance.id!!)
+        if (lease == null || !lease.take(token, now, now.plus(LEASE))) {
             return null
         }
 
         return instanceRepository.findById(instance.id!!).get()
     }
 
+    // 실행 임대 확인과 연장. 다른 실행이 가져갔으면 SagaBusyException
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    fun keepLease(instance: SagaInstance, token: String) {
+        val lease = leaseRepository.findWithLockById(instance.id!!)
+        if (lease == null || !lease.renew(token, Instant.now(clock).plus(LEASE))) {
+            throw SagaBusyException(instance.orderNo)
+        }
+    }
+
     // 실행 임대 반납
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     fun release(instance: SagaInstance, token: String) {
-        instanceRepository.releaseLease(instance.id!!, token)
+        leaseRepository.findWithLockById(instance.id!!)?.release(token)
     }
 
     // SagaStep 실행 직전에 시도 횟수와 멱등키 저장
@@ -114,6 +133,13 @@ class SagaRecorder(
         instanceRepository.save(instance)
     }
 
+    // 관리자가 정리한 사가 저장
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    fun abandon(instance: SagaInstance) {
+        instance.abandon(Instant.now(clock))
+        instanceRepository.save(instance)
+    }
+
     // 보상이 거듭 실패해 멈춘 사가 저장
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     fun needsAttention(instance: SagaInstance) {
@@ -140,7 +166,7 @@ class SagaRecorder(
     companion object {
         const val SAGA_TYPE = "ORDER_PAYMENT"
 
-        // 실행 임대 기한. 한 실행의 대행사 호출 제한 시간 합보다 긴 값
+        // 실행 임대 기한. 단계에 들어갈 때마다 이만큼 연장. 한 단계의 대행사 호출 제한 시간 합보다 긴 값
         val LEASE: Duration = Duration.ofMinutes(2)
     }
 }

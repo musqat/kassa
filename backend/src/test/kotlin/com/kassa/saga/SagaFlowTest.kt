@@ -215,6 +215,23 @@ class SagaFlowTest : IntegrationTest() {
     }
 
     @Test
+    fun `취소한 주문에 승인하면 대행사를 부르지 않고 409 PAY_002`() {
+        val orderNo = placeOrder()
+        mockMvc.post("/api/orders/$orderNo/cancel") {
+            header("Authorization", "Bearer $token")
+        }.andExpect { status { isNoContent() } }
+
+        confirm(orderNo).andExpect {
+            status { isConflict() }
+            jsonPath("$.code") { value("PAY_002") }
+        }
+
+        assertThat(gateway.confirmCalls.get()).isEqualTo(0)
+        assertThat(paymentRepository.count()).isEqualTo(0)
+        assertThat(orderRepository.findByOrderNoAndUserId(orderNo, userId)!!.status).isEqualTo(OrderStatus.CANCELED)
+    }
+
+    @Test
     fun `대행사가 거절하면 409 PAY_003`() {
         gateway.nextResult = FakePaymentGateway.Outcome.FAIL
         val orderNo = placeOrder()

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   ApiError,
+  closeAttention,
   getAdminAttention,
   getAdminOrder,
   getAdminOrders,
@@ -74,6 +75,20 @@ export default function AdminOrdersPage() {
     }
   }
 
+  async function handleClose(orderNo: string) {
+    if (!confirm(`${orderNo} 주문을 닫을까요? 승인된 결제가 있으면 취소합니다`)) {
+      return;
+    }
+
+    try {
+      await closeAttention(orderNo);
+      setError(null);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "주문 정리에 실패했습니다");
+    }
+    await load();
+  }
+
   return (
     <section className="flex flex-col gap-5">
       <div className="flex flex-wrap items-center gap-2">
@@ -96,14 +111,25 @@ export default function AdminOrdersPage() {
         <div className="border-danger flex flex-col gap-2 rounded-[var(--radius-card)] border bg-white px-5 py-4 text-sm">
           <h2 className="text-danger font-bold">확인 필요 {attention.length}건</h2>
           <p className="text-muted text-xs">
-            스케줄러가 끝내지 못한 주문입니다. 대행사 기록과 맞춰 본 뒤 처리해 주세요
+            스케줄러가 끝내지 못한 주문입니다. 닫으면 대행사 결과를 다시 확인하고, 승인된 결제는
+            취소합니다
           </p>
           <ul className="flex flex-col gap-1 text-[13px]">
             {attention.map((item) => (
-              <li key={`${item.orderNo}-${item.reason}`} className="flex flex-wrap gap-3">
+              <li
+                key={`${item.orderNo}-${item.reason}`}
+                className="flex flex-wrap items-center gap-3"
+              >
                 <span className="min-w-[170px]">{item.orderNo}</span>
                 <span className="w-[110px]">{REASON_LABEL[item.reason]}</span>
                 <span className="text-subtle text-xs">{formatDateTime(item.since)}부터</span>
+                <button
+                  type="button"
+                  onClick={() => handleClose(item.orderNo)}
+                  className="border-line ml-auto h-8 rounded border px-3 text-xs"
+                >
+                  주문 닫기
+                </button>
               </li>
             ))}
           </ul>

@@ -1,5 +1,7 @@
 package com.kassa.saga
 
+import com.kassa.common.error.BusinessException
+import com.kassa.common.error.ErrorCode
 import com.kassa.order.repository.OrderRepository
 import com.kassa.saga.domain.SagaInstance
 import com.kassa.saga.domain.SagaStatus
@@ -25,12 +27,14 @@ class SagaRecoveryService(
     // 승인 전에 끊긴 사가는 결제창 토큰이 없어 다시 승인을 못 걸고, 만료 뒤 정리된다
     fun recoverStuck(stuckAfter: Duration): Int {
         val cutoff = Instant.now(clock).minus(stuckAfter)
-        val stuck = recorder.claimStuck(SagaStatus.RUNNING, cutoff, RECOVER_BATCH)
+        // 보상 도중 멈춘 사가도 같이 가져와 남은 보상을 잇는다
+        val stuck = recorder.claimStuck(SagaStatus.RUNNING, cutoff, RECOVER_BATCH) +
+            recorder.claimStuck(SagaStatus.COMPENSATING, cutoff, RECOVER_BATCH)
 
         for (instance in stuck) {
             val last = recorder.stepsOf(instance.id!!).lastOrNull()
 
-            if (last != null && last.attemptCount >= MAX_ATTEMPTS) {
+            if (instance.status == SagaStatus.RUNNING && last != null && last.attemptCount >= MAX_ATTEMPTS) {
                 stop(instance, last.stepName)
                 continue
             }
@@ -38,8 +42,10 @@ class SagaRecoveryService(
             val order = orderRepository.findByOrderNo(instance.orderNo) ?: continue
             try {
                 orchestrator.start(instance.orderNo, order.userId, null)
-            } catch (e: Exception){
-                log.warn("사가 복구 실패: {}", instance.orderNo, e)
+            } catch (e: Exception) {
+                // 남은 보상을 마치고 닫힌 사가는 실패가 아니다
+                val closed = e is BusinessException && e.errorCode == ErrorCode.PAYMENT_CLOSED
+                if (!closed) log.warn("사가 복구 실패: {}", instance.orderNo, e)
             }
         }
         return stuck.size

@@ -240,4 +240,32 @@ class PaymentResultCheckerTest : IntegrationTest() {
             jsonPath("$.paymentInProgress") { value(true) }
         }
     }
+
+    @Test
+    fun `결과를 모르는 승인은 복구가 다시 걸지 않고 대행사에 물어 확정한다`() {
+        val orderNo = placeOrder()
+        timeoutOnConfirm(orderNo)
+        gateway.plant(orderNo, 12_600, Instant.now())
+        clock.advance(Duration.ofMinutes(11))
+
+        recoveryService.recoverStuck(Duration.ofMinutes(10))
+
+        assertThat(gateway.confirmCalls.get()).isEqualTo(1)
+        assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.PAID)
+        assertThat(paymentOf(orderNo).status).isEqualTo(PaymentStatus.PAID)
+        assertThat(paymentRepository.count()).isEqualTo(1)
+    }
+
+    @Test
+    fun `대행사에 승인 기록이 없으면 복구는 결과 확인을 기다린다`() {
+        val orderNo = placeOrder()
+        timeoutOnConfirm(orderNo)
+        clock.advance(Duration.ofMinutes(11))
+
+        recoveryService.recoverStuck(Duration.ofMinutes(10))
+
+        assertThat(gateway.confirmCalls.get()).isEqualTo(1)
+        assertThat(paymentOf(orderNo).status).isEqualTo(PaymentStatus.REQUESTED)
+        assertThat(instanceRepository.findByOrderNo(orderNo)!!.status).isEqualTo(SagaStatus.RUNNING)
+    }
 }
