@@ -14,6 +14,7 @@ import com.kassa.payment.domain.PaymentStatus
 import com.kassa.payment.gateway.FakePaymentGateway
 import com.kassa.payment.gateway.GatewayStatus
 import com.kassa.payment.repository.PaymentRepository
+import com.kassa.payment.service.PaymentResultRecorder
 import com.kassa.saga.domain.SagaStatus
 import com.kassa.saga.domain.StepStatus
 import com.kassa.saga.repository.SagaInstanceRepository
@@ -96,6 +97,9 @@ class SagaCompensationTest : IntegrationTest() {
 
     @Autowired
     private lateinit var clock: MutableClock
+
+    @Autowired
+    private lateinit var resultRecorder: PaymentResultRecorder
 
     private val expiry: Duration = Duration.ofMinutes(30)
 
@@ -306,12 +310,69 @@ class SagaCompensationTest : IntegrationTest() {
         assertThat(instanceRepository.findByOrderNo(orderNo)!!.status).isEqualTo(SagaStatus.NEEDS_ATTENTION)
     }
 
+    /** 승인된 결제를 취소하다 서버가 멈춘 상태. 사가는 COMPENSATING, 결제는 PAID 로 남는다 */
+    private fun stoppedWhileCompensating(): String {
+        val orderNo = placeOrder()
+        gateway.nextResult = FakePaymentGateway.Outcome.TIMEOUT
+        confirm(orderNo)
+
+        gateway.plant(orderNo, 12_600, Instant.now())
+        val order = orderRepository.findByOrderNo(orderNo)!!
+        val payment = paymentRepository.findAllByOrderIdOrderByIdDesc(order.id!!).single()
+        resultRecorder.approve(payment, gateway.getPayment(orderNo)!!)
+        recorder.startCompensating(instanceRepository.findByOrderNo(orderNo)!!)
+
+        return orderNo
+    }
+
+    @Test
+    fun `보상 도중 멈춘 사가는 복구가 이어서 되돌린다`() {
+        val orderNo = stoppedWhileCompensating()
+
+        clock.advance(Duration.ofMinutes(11))
+        recoveryService.recoverStuck(Duration.ofMinutes(10))
+
+        assertThat(instanceRepository.findByOrderNo(orderNo)!!.status).isEqualTo(SagaStatus.FAILED)
+        assertThat(gateway.getPayment(orderNo)!!.status).isEqualTo(GatewayStatus.CANCELED)
+        val order = orderRepository.findByOrderNo(orderNo)!!
+        assertThat(order.status).isEqualTo(OrderStatus.FAILED)
+        assertThat(paymentRepository.findAllByOrderIdOrderByIdDesc(order.id!!).single().status)
+            .isEqualTo(PaymentStatus.CANCELED)
+        assertThat(productNow().reservedStock).isEqualTo(0)
+    }
+
+    @Test
+    fun `보상 도중 멈춘 주문에 다시 승인하면 남은 보상을 마치고 409 PAY_004`() {
+        val orderNo = stoppedWhileCompensating()
+
+        confirm(orderNo).andExpect {
+            status { isConflict() }
+            jsonPath("$.code") { value("PAY_004") }
+        }
+
+        assertThat(instanceRepository.findByOrderNo(orderNo)!!.status).isEqualTo(SagaStatus.FAILED)
+        assertThat(gateway.getPayment(orderNo)!!.status).isEqualTo(GatewayStatus.CANCELED)
+        assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.FAILED)
+    }
+
+    @Test
+    fun `보상을 이어서 해도 취소가 실패하면 NEEDS_ATTENTION 으로 멈춘다`() {
+        val orderNo = stoppedWhileCompensating()
+        gateway.cancelFailCount = 99
+
+        clock.advance(Duration.ofMinutes(11))
+        recoveryService.recoverStuck(Duration.ofMinutes(10))
+
+        assertThat(instanceRepository.findByOrderNo(orderNo)!!.status).isEqualTo(SagaStatus.NEEDS_ATTENTION)
+        assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.PENDING)
+    }
+
     @Test
     fun `사가가 시작된 주문은 만료되지 않는다`() {
         val orderNo = placeOrder()
         recorder.startOrFind(orderNo)
         clock.advance(Duration.ofMinutes(31))
-        val count = orderService.expireOverdue(expiry) { instanceRepository.existsByOrderNo(it) }
+        val count = orderService.expireOverdue(expiry) { instanceRepository.existsByOrderNoAndStatusNot(it, SagaStatus.FAILED) }
         assertThat(count).isEqualTo(0)
         assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.PENDING)
     }
@@ -320,7 +381,22 @@ class SagaCompensationTest : IntegrationTest() {
     fun `사가가 없는 주문은 그대로 만료된다`() {
         val orderNo = placeOrder()
         clock.advance(Duration.ofMinutes(31))
-        val count = orderService.expireOverdue(expiry) { instanceRepository.existsByOrderNo(it) }
+        val count = orderService.expireOverdue(expiry) { instanceRepository.existsByOrderNoAndStatusNot(it, SagaStatus.FAILED) }
+        assertThat(count).isEqualTo(1)
+        assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.FAILED)
+        assertThat(productNow().reservedStock).isEqualTo(0)
+    }
+
+    @Test
+    fun `사가가 실패로 끝났는데 닫히지 않은 주문은 만료된다`() {
+        val orderNo = placeOrder()
+        val instance = recorder.startOrFind(orderNo)
+        recorder.startCompensating(instance)
+        recorder.compensated(instance)
+        clock.advance(Duration.ofMinutes(31))
+
+        val count = orderService.expireOverdue(expiry) { instanceRepository.existsByOrderNoAndStatusNot(it, SagaStatus.FAILED) }
+
         assertThat(count).isEqualTo(1)
         assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.FAILED)
         assertThat(productNow().reservedStock).isEqualTo(0)

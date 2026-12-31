@@ -59,6 +59,11 @@ class OrderSagaOrchestrator(
             return
         }
 
+        // 보상 도중 멈춘 사가는 남은 보상부터 마침
+        if (instance.status == SagaStatus.COMPENSATING) {
+            compensate(orderNo, userId, approvalToken, instance)
+        }
+
         if (instance.status == SagaStatus.FAILED || instance.status == SagaStatus.NEEDS_ATTENTION){
             throw BusinessException(ErrorCode.PAYMENT_CLOSED)
         }
@@ -77,11 +82,7 @@ class OrderSagaOrchestrator(
                 // 타임아웃은 결과를 모르니 되돌리지 않는다. 확인 스케줄러가 정한 뒤 복구가 잇는다
                 if (e is GatewayTimeoutException) throw e
 
-                compensate(orderNo, userId, approvalToken, instance, step)
-
-                if (instance.status == SagaStatus.FAILED) {
-                    orderService.closeFailed(orderNo)
-                }
+                compensate(orderNo, userId, approvalToken, instance)
 
                 throw e
             }
@@ -91,18 +92,20 @@ class OrderSagaOrchestrator(
     }
 
     // 실패한 SagaStep 과 마친 SagaStep 을 역순으로 되돌린다(보상). 실패한 단계도 대행사에 남긴 것이 있으면 되돌림
-    // 하나라도 못 되돌리면 뒤는 손대지 않고 NEEDS_ATTENTION 으로 멈춘다
-    // 예외를 밖으로 던지지 않는다. 부른 쪽이 원래 예외를 던진다
+    // 다 되돌리면 주문을 닫는다. 하나라도 못 되돌리면 뒤는 손대지 않고 NEEDS_ATTENTION 으로 멈춘다
+    // 보상 실패는 밖으로 던지지 않는다. 부른 쪽이 원래 예외를 던진다
     private fun compensate(
         orderNo: String,
         userId: Long,
         approvalToken: String?,
         instance: SagaInstance,
-        failed: SagaStep,
     ) {
-        recorder.startCompensating(instance)
+        if (instance.status == SagaStatus.RUNNING) {
+            recorder.startCompensating(instance)
+        }
+
         val targets = recorder.stepsOf(instance.id!!)
-            .filter { it.status == StepStatus.DONE || it.id == failed.id }
+            .filter { it.status == StepStatus.DONE || it.status == StepStatus.FAILED }
         for (step in targets.reversed()) {
             val handler = steps.first { it.name == step.stepName }
             val context = contextFor(orderNo, userId, approvalToken, instance, step)
@@ -118,6 +121,7 @@ class OrderSagaOrchestrator(
             }
         }
         recorder.compensated(instance)
+        orderService.closeFailed(orderNo)
     }
 
     // SagaStep 이 멱등키와 앞선 payload 를 읽는 통로

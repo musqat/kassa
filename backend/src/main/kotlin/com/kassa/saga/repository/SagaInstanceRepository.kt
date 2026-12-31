@@ -20,8 +20,8 @@ interface SagaInstanceRepository : JpaRepository<SagaInstance, Long> {
     // 잠그지 않는 상태별 조회
     fun findAllByStatus(status: SagaStatus): List<SagaInstance>
 
-    // 주문번호로 사가 존재 확인
-    fun existsByOrderNo(orderNo: String): Boolean
+    // 그 상태가 아닌 사가가 주문에 있는지
+    fun existsByOrderNoAndStatusNot(orderNo: String, status: SagaStatus): Boolean
 
     // 없을 때만 생성. 같은 주문번호가 동시에 와도 행은 하나
     @Modifying
