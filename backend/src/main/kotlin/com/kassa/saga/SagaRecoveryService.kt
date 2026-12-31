@@ -32,10 +32,9 @@ class SagaRecoveryService(
             recorder.claimStuck(SagaStatus.COMPENSATING, cutoff, RECOVER_BATCH)
 
         for (instance in stuck) {
-            val last = recorder.stepsOf(instance.id!!).lastOrNull()
-
-            if (instance.status == SagaStatus.RUNNING && last != null && last.attemptCount >= MAX_ATTEMPTS) {
-                stop(instance, last.stepName)
+            // 회원이 다시 시도한 횟수는 세지 않음
+            if (instance.status == SagaStatus.RUNNING && instance.recoveryCount >= MAX_ATTEMPTS) {
+                stop(instance)
                 continue
             }
 
@@ -52,7 +51,7 @@ class SagaRecoveryService(
     }
 
     // 재시도 상한에 닿은 사가 멈춤. 다른 실행이 임대 중이면 건너뜀
-    private fun stop(instance: SagaInstance, stepName: String) {
+    private fun stop(instance: SagaInstance) {
         val leaseToken = UUID.randomUUID().toString()
         val held = recorder.acquire(instance, leaseToken) ?: return
 
@@ -62,7 +61,7 @@ class SagaRecoveryService(
             }
 
             recorder.giveUp(held)
-            log.error("사가 재시도 상한: {} {}", held.orderNo, stepName)
+            log.error("사가 재시도 상한: {} {}", held.orderNo, held.currentStep)
         } finally {
             recorder.release(held, leaseToken)
         }
@@ -71,7 +70,7 @@ class SagaRecoveryService(
     companion object {
         const val RECOVER_BATCH = 20
 
-        // 복구가 5분마다라 약 20분
+        // 복구가 이 횟수째 집으면 멈춤. 5분마다라 약 20분
         const val MAX_ATTEMPTS = 5
     }
 }

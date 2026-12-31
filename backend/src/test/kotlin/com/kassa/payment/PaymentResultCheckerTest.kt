@@ -253,6 +253,22 @@ class PaymentResultCheckerTest : IntegrationTest() {
         }
     }
 
+    @Test
+    fun `회원이 여러 번 다시 시도한 결제도 승인이 확인되면 복구가 주문을 확정한다`() {
+        val orderNo = placeOrder()
+        gateway.nextResult = FakePaymentGateway.Outcome.TIMEOUT
+        repeat(SagaRecoveryService.MAX_ATTEMPTS) { confirm(orderNo) }
+        gateway.nextResult = FakePaymentGateway.Outcome.SUCCESS
+        gateway.plant(orderNo, 12_600, Instant.now())
+        clock.advance(Duration.ofMinutes(11))
+
+        checker.checkStale(staleAfter)
+        recoveryService.recoverStuck(Duration.ofMinutes(10))
+
+        assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.PAID)
+        assertThat(instanceRepository.findByOrderNo(orderNo)!!.status).isEqualTo(SagaStatus.COMPLETED)
+    }
+
     /** 주문은 닫혔는데 결제는 결과를 모르는 채 남은 상태 */
     private fun closedWithUnknownPayment(): String {
         val orderNo = placeOrder()
