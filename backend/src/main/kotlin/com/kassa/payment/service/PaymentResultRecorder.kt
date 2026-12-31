@@ -23,17 +23,25 @@ class PaymentResultRecorder(
     fun claimStale(cutoff: Instant, limit: Int): List<Payment> =
         paymentRepository.findStale(PaymentStatus.REQUESTED, cutoff, Limit.of(limit))
 
-    // 대행사가 승인한 것으로 확정
+    // 대행사가 승인한 것으로 확정. 대행사에 묻는 사이 다른 실행이 정한 결제는 그대로 둠
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     fun approve(payment: Payment, result: GatewayPayment) {
-        payment.approve(result.transactionId, result.method, result.amount, Instant.now(clock))
-        paymentRepository.save(payment)
+        val current = paymentRepository.findWithLockById(payment.id!!)
+        if (current == null || current.status != PaymentStatus.REQUESTED) {
+            return
+        }
+
+        current.approve(result.transactionId, result.method, result.amount, result.approvedAt ?: Instant.now(clock))
     }
 
-    // 대행사가 승인하지 않은 것으로 확정
+    // 대행사가 승인하지 않은 것으로 확정. 대행사에 묻는 사이 다른 실행이 정한 결제는 그대로 둠
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     fun fail(payment: Payment, reason: String) {
-        payment.fail(reason)
-        paymentRepository.save(payment)
+        val current = paymentRepository.findWithLockById(payment.id!!)
+        if (current == null || current.status != PaymentStatus.REQUESTED) {
+            return
+        }
+
+        current.fail(reason)
     }
 }

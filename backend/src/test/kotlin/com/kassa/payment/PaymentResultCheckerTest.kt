@@ -13,6 +13,7 @@ import com.kassa.payment.gateway.FakePaymentGateway
 import com.kassa.payment.gateway.GatewayStatus
 import com.kassa.payment.repository.PaymentRepository
 import com.kassa.payment.service.PaymentResultChecker
+import com.kassa.payment.service.PaymentResultRecorder
 import com.kassa.saga.SagaRecoveryService
 import com.kassa.saga.domain.SagaStatus
 import com.kassa.saga.repository.SagaInstanceRepository
@@ -72,6 +73,9 @@ class PaymentResultCheckerTest : IntegrationTest() {
 
     @Autowired
     private lateinit var checker: PaymentResultChecker
+
+    @Autowired
+    private lateinit var resultRecorder: PaymentResultRecorder
 
     @Autowired
     private lateinit var recoveryService: SagaRecoveryService
@@ -267,5 +271,35 @@ class PaymentResultCheckerTest : IntegrationTest() {
         assertThat(gateway.confirmCalls.get()).isEqualTo(1)
         assertThat(paymentOf(orderNo).status).isEqualTo(PaymentStatus.REQUESTED)
         assertThat(instanceRepository.findByOrderNo(orderNo)!!.status).isEqualTo(SagaStatus.RUNNING)
+    }
+
+    @Test
+    fun `대행사에 묻는 사이 다른 실행이 승인으로 정한 결제는 실패로 덮어쓰지 않는다`() {
+        val orderNo = placeOrder()
+        timeoutOnConfirm(orderNo)
+        // 결과 확인이 가져간 사본
+        val stale = paymentOf(orderNo)
+
+        gateway.plant(orderNo, 12_600, Instant.now())
+        clock.advance(Duration.ofMinutes(11))
+        recoveryService.recoverStuck(Duration.ofMinutes(10))
+        assertThat(paymentOf(orderNo).status).isEqualTo(PaymentStatus.PAID)
+
+        resultRecorder.fail(stale, "대행사에 승인 기록 없음")
+
+        assertThat(paymentOf(orderNo).status).isEqualTo(PaymentStatus.PAID)
+    }
+
+    @Test
+    fun `결과 확인이 정한 결제의 승인 시각은 대행사가 승인한 시각이다`() {
+        val orderNo = placeOrder()
+        timeoutOnConfirm(orderNo)
+        val approvedAt = clock.instant()
+        gateway.plant(orderNo, 12_600, approvedAt)
+        clock.advance(Duration.ofDays(1))
+
+        checker.checkStale(staleAfter)
+
+        assertThat(paymentOf(orderNo).approvedAt).isEqualTo(approvedAt)
     }
 }

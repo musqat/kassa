@@ -50,6 +50,10 @@ class TossPaymentGateway(
                     throw AlreadyPaidException(payment)
                 }
             }
+            // 같은 멱등키 요청을 처리 중이거나 토스 쪽 오류면 승인 여부를 모름
+            if (e.code == "IDEMPOTENT_REQUEST_PROCESSING" || e.status >= 500) {
+                throw GatewayTimeoutException(e.message ?: "승인 결과 모름")
+            }
             throw GatewayException(e.message ?: "승인 거절", e.code)
         }
     }
@@ -105,7 +109,7 @@ class TossPaymentGateway(
             .map { (_, rows) -> rows.maxBy { it.transactionAt }.toGatewayPayment() }
     }
 
-    /** 토스 상태를 우리 상태로 옮긴다 */
+    /** 토스 상태를 GatewayStatus 로 옮긴다 */
     private fun statusOf(tossStatus: String): GatewayStatus {
         val status: GatewayStatus =
             when (tossStatus) {

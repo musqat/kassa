@@ -21,6 +21,10 @@ interface PaymentRepository : JpaRepository<Payment, Long> {
 
     fun existsByOrderIdAndStatusIn(orderId: Long, statuses: Collection<PaymentStatus>): Boolean
 
+    // 상태를 바꾸기 전에 지금 행을 잠그고 읽음
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    fun findWithLockById(id: Long): Payment?
+
     // 잠그지 않는 상태별 조회
     fun findAllByStatusAndRequestedAtBefore(status: PaymentStatus, cutoff: Instant): List<Payment>
 

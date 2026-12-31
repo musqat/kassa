@@ -52,8 +52,8 @@ class Payment(
     var canceledAt: Instant? = null
         protected set
 
-    /** 승인 결과 저장. 금액은 대행사가 승인한 값. REQUESTED 에서만 */
-    fun approve(transactionId: String, method: String?, amount: Long, now: Instant) {
+    /** 승인 결과 저장. 금액과 승인 시각은 대행사 값. REQUESTED 에서만 */
+    fun approve(transactionId: String, method: String?, amount: Long, approvedAt: Instant) {
         check(status == PaymentStatus.REQUESTED) { "승인할 수 없는 상태입니다: $status" }
 
         this.transactionId = transactionId
@@ -61,7 +61,7 @@ class Payment(
         this.amount = amount
         status = PaymentStatus.PAID
 
-        approvedAt = now
+        this.approvedAt = approvedAt
     }
 
     /** 실패 사유 저장. REQUESTED 에서만 */
