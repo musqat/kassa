@@ -83,7 +83,14 @@ class ApprovePaymentStep(
             throw e
         }
 
-        payment.approve(result.transactionId, result.method, result.amount, now)
+        // 입금 대기처럼 승인으로 끝나지 않은 응답은 거절로 처리
+        if (result.status != GatewayStatus.PAID) {
+            payment.fail("승인되지 않은 상태: ${result.status}")
+            paymentRepository.save(payment)
+            throw GatewayException("승인되지 않은 결제입니다", result.status.name)
+        }
+
+        payment.approve(result.transactionId, result.method, result.amount, result.approvedAt ?: now)
         paymentRepository.save(payment)
 
         // 사전 등록으로 한 번 막았지만 응답으로 다시 확인한다
@@ -98,7 +105,7 @@ class ApprovePaymentStep(
             throw GatewayTimeoutException("승인 결과를 아직 모릅니다")
         }
 
-        payment.approve(result.transactionId, result.method, result.amount, now)
+        payment.approve(result.transactionId, result.method, result.amount, result.approvedAt ?: now)
         paymentRepository.save(payment)
 
         checkAmount(payment, order)

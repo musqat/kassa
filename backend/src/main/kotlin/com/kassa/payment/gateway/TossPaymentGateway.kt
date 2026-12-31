@@ -3,11 +3,12 @@ package com.kassa.payment.gateway
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
+import java.util.Optional
 import org.springframework.beans.factory.annotation.Qualifier
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.stereotype.Component
-import org.springframework.web.client.ResourceAccessException
 import org.springframework.web.client.RestClient
+import org.springframework.web.client.RestClientException
 import org.springframework.web.client.RestClientResponseException
 import tools.jackson.databind.ObjectMapper
 
@@ -50,6 +51,10 @@ class TossPaymentGateway(
                     throw AlreadyPaidException(payment)
                 }
             }
+            // 같은 멱등키 요청을 처리 중이거나 토스 쪽 오류면 승인 여부를 모름
+            if (e.code == "IDEMPOTENT_REQUEST_PROCESSING" || e.status >= 500) {
+                throw GatewayTimeoutException(e.message ?: "승인 결과 모름")
+            }
             throw GatewayException(e.message ?: "승인 거절", e.code)
         }
     }
@@ -78,7 +83,8 @@ class TossPaymentGateway(
             if (e.status == 404) {
                 return null
             }
-            throw e
+            // 조회가 실패하면 결제가 있는지 알 수 없음
+            throw GatewayTimeoutException(e.message ?: "조회 실패")
         }
     }
 
@@ -105,7 +111,7 @@ class TossPaymentGateway(
             .map { (_, rows) -> rows.maxBy { it.transactionAt }.toGatewayPayment() }
     }
 
-    /** 토스 상태를 우리 상태로 옮긴다 */
+    /** 토스 상태를 GatewayStatus 로 옮긴다 */
     private fun statusOf(tossStatus: String): GatewayStatus {
         val status: GatewayStatus =
             when (tossStatus) {
@@ -153,13 +159,29 @@ class TossPaymentGateway(
             .body(TossPayment::class.java)!!
     }
 
-    /** 거래 조회. 읽기 제한시간이 긴 클라이언트를 쓴다 */
-    private fun transactions(startDate: String, endDate: String): List<TossTransaction> = call {
+    /** 거래 조회. 한 번에 받는 건수를 채우면 마지막 거래 뒤부터 이어서 읽는다 */
+    private fun transactions(startDate: String, endDate: String): List<TossTransaction> {
+        val all = mutableListOf<TossTransaction>()
+        var after: String? = null
+
+        do {
+            val page = transactionsPage(startDate, endDate, after)
+            all += page
+            after = page.lastOrNull()?.transactionKey
+        } while (page.size == TRANSACTIONS_PAGE)
+
+        return all
+    }
+
+    /** 거래 조회 한 번. 읽기 제한시간이 긴 클라이언트를 쓴다 */
+    private fun transactionsPage(startDate: String, endDate: String, after: String?): List<TossTransaction> = call {
         transactionsClient.get()
             .uri { builder ->
                 builder.path("/v1/transactions")
                     .queryParam("startDate", startDate)
                     .queryParam("endDate", endDate)
+                    .queryParam("limit", TRANSACTIONS_PAGE)
+                    .queryParamIfPresent("startingAfter", Optional.ofNullable(after))
                     .build()
             }
             .retrieve()
@@ -168,25 +190,29 @@ class TossPaymentGateway(
     }
 
     /**
-     * 실패를 셋으로 나눈다. 응답이 없으면 GatewayTimeoutException,
-     * 토스가 거절하면 TossApiException, 그 밖은 그대로 올린다
+     * 실패를 둘로 나눈다. 토스가 오류 상태로 답하면 TossApiException,
+     * 응답이 없거나 읽을 수 없으면 GatewayTimeoutException
      */
     private fun <T> call(block: () -> T): T =
         try {
             block()
-        } catch (e: ResourceAccessException) {
-            throw GatewayTimeoutException(e.message ?: "토스 응답 없음")
         } catch (e: RestClientResponseException) {
-            val error = e.getResponseBodyAs(TossError::class.java)
+            // 본문이 JSON 이 아니면 코드 없이 상태만 남김
+            val error = runCatching { e.getResponseBodyAs(TossError::class.java) }.getOrNull()
             throw TossApiException(
                 code = error?.code ?: "UNKNOWN",
                 status = e.statusCode.value(),
                 message = error?.message ?: e.message ?: "토스 요청 실패",
             )
+        } catch (e: RestClientException) {
+            throw GatewayTimeoutException(e.message ?: "토스 응답 없음")
         }
 
-    private companion object {
-        const val IDEMPOTENCY_KEY = "Idempotency-Key"
-        val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
+    companion object {
+        // 거래 조회 한 번에 받는 건수
+        const val TRANSACTIONS_PAGE = 1000
+
+        private const val IDEMPOTENCY_KEY = "Idempotency-Key"
+        private val SEOUL: ZoneId = ZoneId.of("Asia/Seoul")
     }
 }

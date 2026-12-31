@@ -42,7 +42,13 @@ class ReconcileService(
             val targetDate = latest.minusDays(back.toLong())
             if (runRepository.existsById(targetDate)) continue
 
-            val found = reconcile(targetDate)
+            // 실패한 날짜는 기록하지 않고 넘김. 뒤 날짜를 이어서 대조하고 다음 주기에 다시 시도
+            val found = try {
+                reconcile(targetDate)
+            } catch (e: Exception) {
+                log.error("결제 기록 대조 실패: {}", targetDate, e)
+                continue
+            }
             runRepository.save(ReconcileRun(targetDate, found, Instant.now(clock)))
             if (found > 0) log.warn("결제 기록 불일치 {}건: {}", found, targetDate)
             ran++
@@ -61,12 +67,14 @@ class ReconcileService(
         // 그날 승인된 내 결제를 주문번호로 묶는다. 승인 뒤 취소된 결제도 대행사 목록에 있어 같이 본다
         // 결제마다 주문을 읽으면 결제 수만큼 조회가 나간다. 한 번에 읽어 맞춘다
         val approved = listOf(PaymentStatus.PAID, PaymentStatus.CANCELED)
-        val payments = paymentRepository.findAllByStatusInAndApprovedAtBetween(approved, from, to)
-        val orderNos = orderRepository.findAllById(payments.map { it.orderId })
-            .associate { it.id!! to it.orderNo }
-        val local = payments
-            .mapNotNull { payment -> orderNos[payment.orderId]?.let { it to payment } }
-            .toMap()
+        val local = byOrderNo(paymentRepository.findAllByStatusInAndApprovedAtBetween(approved, from, to))
+            .toMutableMap()
+
+        // 대행사 목록은 거래 시각 기준이라 다른 날 승인하고 이날 취소한 결제도 온다. 그 주문의 내 결제는 승인일과 상관없이 찾음
+        val elsewhere = orderRepository.findAllByOrderNoIn(gatewayPayments.keys - local.keys).map { it.id!! }
+        if (elsewhere.isNotEmpty()) {
+            local += byOrderNo(paymentRepository.findAllByOrderIdInAndStatusIn(elsewhere, approved))
+        }
 
         var found = 0
 
@@ -83,6 +91,9 @@ class ReconcileService(
         for (orderNo in gatewayPayments.keys intersect local.keys) {
             val remote = gatewayPayments.getValue(orderNo)
             val mine = local.getValue(orderNo)
+            // 둘 다 취소면 돌려준 돈이라 금액은 보지 않음
+            if (remote.status == GatewayStatus.CANCELED && mine.status == PaymentStatus.CANCELED) continue
+
             if (remote.amount != mine.amount) {
                 if (record(targetDate, orderNo, DiffKind.AMOUNT_MISMATCH, describe(remote), describe(mine))) found++
                 continue
@@ -97,6 +108,14 @@ class ReconcileService(
         }
 
         return found
+    }
+
+    // 결제를 주문번호로 묶는다. 주문이 없는 결제는 뺀다
+    private fun byOrderNo(payments: List<Payment>): Map<String, Payment> {
+        val orderNos = orderRepository.findAllById(payments.map { it.orderId })
+            .associate { it.id!! to it.orderNo }
+
+        return payments.mapNotNull { payment -> orderNos[payment.orderId]?.let { it to payment } }.toMap()
     }
 
     private fun sameStatus(remote: GatewayStatus, local: PaymentStatus) = when (local) {

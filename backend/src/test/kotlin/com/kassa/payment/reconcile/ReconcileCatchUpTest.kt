@@ -1,13 +1,17 @@
 package com.kassa.payment.reconcile
 
+import com.kassa.payment.gateway.FakePaymentGateway
 import com.kassa.support.IntegrationTest
 import com.kassa.support.MutableClock
 import com.kassa.support.MutableClockConfig
 import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.mockito.Mockito.doCallRealMethod
+import org.mockito.Mockito.doThrow
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.context.annotation.Import
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalTime
@@ -24,6 +28,9 @@ class ReconcileCatchUpTest : IntegrationTest() {
 
     @Autowired
     private lateinit var clock: MutableClock
+
+    @MockitoSpyBean
+    private lateinit var gateway: FakePaymentGateway
 
     @BeforeEach
     fun setUp() {
@@ -74,5 +81,23 @@ class ReconcileCatchUpTest : IntegrationTest() {
 
         assertThat(reconcileService.reconcileMissed()).isEqualTo(3)
         assertThat(runRepository.existsById(today().minusDays(1))).isTrue()
+    }
+
+    @Test
+    fun `하루의 대조가 실패해도 뒤 날짜는 대조하고 실패한 날짜는 다음에 다시 대조한다`() {
+        advanceTo(LocalTime.of(5, 0))
+        val failing = today().minusDays(3)
+        val from = failing.atStartOfDay(ReconcileService.KST).toInstant()
+        val to = failing.plusDays(1).atStartOfDay(ReconcileService.KST).toInstant()
+        doThrow(IllegalStateException("거래 조회 실패")).`when`(gateway).findPayments(from, to)
+
+        assertThat(reconcileService.reconcileMissed()).isEqualTo(ReconcileService.LOOKBACK_DAYS - 1)
+        assertThat(runRepository.existsById(failing)).isFalse()
+        assertThat(runRepository.existsById(today().minusDays(1))).isTrue()
+
+        doCallRealMethod().`when`(gateway).findPayments(from, to)
+
+        assertThat(reconcileService.reconcileMissed()).isEqualTo(1)
+        assertThat(runRepository.existsById(failing)).isTrue()
     }
 }

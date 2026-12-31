@@ -40,9 +40,7 @@ class InboxProcessor(
     // 본문에서 주문번호만 꺼내고 결제 상태는 대행사에 다시 묻는다. 승인 전이면 RECEIVED 로 둔다
     // 주문 상태는 직접 바꾸지 않고 사가를 부른다. 승인과 같은 길을 지나야 재고·장바구니가 맞는다
     private fun processOne(inbox: WebhookInbox) {
-        // 본문의 paymentId 가 주문번호다. 없거나 깨졌으면 null
-        val orderNo = runCatching { objectMapper.readTree(inbox.payload).get("paymentId")?.asString() }
-            .getOrNull()
+        val orderNo = orderNoOf(inbox.payload)
         if (orderNo == null){
             recorder.giveUp(inbox, "주문번호 없음")
             return
@@ -59,13 +57,13 @@ class InboxProcessor(
             return
         }
 
-        val gatewayPayment = gateway.getPayment(orderNo)
-        if (gatewayPayment == null || gatewayPayment.status != GatewayStatus.PAID){
-            recorder.retry(inbox, "대행사에 승인된 결제 없음", maxAttempts)
-            return
-        }
-
         try {
+            val gatewayPayment = gateway.getPayment(orderNo)
+            if (gatewayPayment == null || gatewayPayment.status != GatewayStatus.PAID){
+                recorder.retry(inbox, "대행사에 승인된 결제 없음", maxAttempts)
+                return
+            }
+
             orchestrator.start(orderNo, order.userId, null)
             recorder.done(inbox)
         } catch (e: SagaBusyException) {
@@ -77,6 +75,13 @@ class InboxProcessor(
         }
 
     }
+
+    // 본문의 주문번호. 토스는 data.orderId, 가짜 대행사는 paymentId. 없거나 깨졌으면 null
+    private fun orderNoOf(payload: String): String? = runCatching {
+        val body = objectMapper.readTree(payload)
+
+        body.get("data")?.get("orderId")?.asString() ?: body.get("paymentId")?.asString()
+    }.getOrNull()
 
     companion object {
         const val BATCH = 20

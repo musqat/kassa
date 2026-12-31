@@ -19,6 +19,7 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.anyString
 import org.mockito.Mockito.clearInvocations
+import org.mockito.Mockito.doAnswer
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.springframework.beans.factory.annotation.Autowired
@@ -156,6 +157,49 @@ class InboxWorkerTest : IntegrationTest() {
 
         assertThat(inbox().status).isEqualTo(InboxStatus.DONE)
         assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.PAID)
+    }
+
+    @Test
+    fun `토스 형식 본문에서도 주문번호를 읽어 주문을 확정한다`() {
+        val orderNo = placeOrder()
+        gateway.nextResult = FakePaymentGateway.Outcome.TIMEOUT
+        confirm(orderNo)
+        gateway.plant(orderNo, 12_600, Instant.now())
+        mockMvc.post("/api/payments/webhook") {
+            header("webhook-id", "evt-1")
+            header("webhook-signature", "valid")
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"eventType":"PAYMENT_STATUS_CHANGED","data":{"paymentKey":"pay-1","orderId":"$orderNo","status":"DONE"}}"""
+        }
+
+        processor.processPending()
+
+        assertThat(inbox().status).isEqualTo(InboxStatus.DONE)
+        assertThat(orderRepository.findByOrderNo(orderNo)!!.status).isEqualTo(OrderStatus.PAID)
+    }
+
+    @Test
+    fun `대행사 조회가 실패한 웹훅은 시도 횟수만 늘고 뒤 웹훅은 처리된다`() {
+        val first = placeOrder()
+        val second = placeOrder()
+        gateway.nextResult = FakePaymentGateway.Outcome.TIMEOUT
+        confirm(first)
+        confirm(second)
+        gateway.plant(first, orderRepository.findByOrderNo(first)!!.totalAmount, Instant.now())
+        gateway.plant(second, orderRepository.findByOrderNo(second)!!.totalAmount, Instant.now())
+        sendWebhook(first, eventId = "evt-1")
+        sendWebhook(second, eventId = "evt-2")
+        doAnswer { call ->
+            if (call.getArgument<String>(0) == first) throw IllegalStateException("조회 실패") else call.callRealMethod()
+        }.`when`(gateway).getPayment(anyString())
+
+        processor.processPending()
+
+        val rows = inboxRepository.findAll().associateBy { it.eventId }
+        assertThat(rows.getValue("evt-1").status).isEqualTo(InboxStatus.RECEIVED)
+        assertThat(rows.getValue("evt-1").attemptCount).isEqualTo(1)
+        assertThat(rows.getValue("evt-2").status).isEqualTo(InboxStatus.DONE)
+        assertThat(orderRepository.findByOrderNo(second)!!.status).isEqualTo(OrderStatus.PAID)
     }
 
     @Test
