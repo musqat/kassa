@@ -10,12 +10,12 @@ import jakarta.persistence.Id
 import jakarta.persistence.Table
 import java.time.Instant
 
+// 회원의 기본 배송지. 회원당 하나
 @Entity
 @Table(name = "address")
 class Address(
     userId: Long,
     shipping: ShippingInfo,
-    isDefault: Boolean = false,
 ) {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
@@ -46,14 +46,15 @@ class Address(
     var addr2: String? = shipping.addr2
         protected set
 
-    var isDefault: Boolean = isDefault
-        protected set
-
     @Column(insertable = false, updatable = false)
     var createdAt: Instant = Instant.now()
         protected set
 
-    fun unsetDefault() {
-        isDefault = false
+    fun change(shipping: ShippingInfo) {
+        receiver = shipping.receiver
+        phone = shipping.phone
+        zipcode = shipping.zipcode
+        addr1 = shipping.addr1
+        addr2 = shipping.addr2
     }
 }

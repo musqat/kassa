@@ -79,6 +79,29 @@ class DataMigrationTest : IntegrationTest() {
         assertThat(cipher.decrypt(payload)).isEqualTo(PAYLOAD)
     }
 
+    @Test
+    fun `회원마다 지금 기본인 배송지 하나만 남는다`() {
+        jdbcTemplate.update(
+            """
+            insert into $SCHEMA.users (login_id, email, password_hash, name, deleted_at)
+            values ('deleted_2', 'deleted-2@invalid', '!', '탈퇴회원', now())
+            """,
+        )
+        jdbcTemplate.update(
+            """
+            insert into $SCHEMA.address (user_id, receiver, phone_enc, zipcode, addr1, is_default)
+            values (1, '옛 주소', 'enc', '06236', '서울', false),
+                   (1, '지금 주소', 'enc', '06236', '부산', true),
+                   (2, '탈퇴한 사람', 'enc', '06236', '대구', true)
+            """,
+        )
+
+        migrateTo("17")
+
+        val left = jdbcTemplate.queryForObject("select receiver from $SCHEMA.address", String::class.java)!!
+        assertThat(cipher.decrypt(left)).isEqualTo("지금 주소")
+    }
+
     private fun migrateTo(version: String) {
         Flyway.configure()
             .dataSource(dataSource)

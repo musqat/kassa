@@ -8,9 +8,7 @@ import org.springframework.data.repository.query.Param
 
 interface AddressRepository : JpaRepository<Address, Long> {
 
-    fun findByUserIdAndIsDefaultTrue(userId: Long): Address?
-
-    fun findAllByUserIdOrderByIdDesc(userId: Long): List<Address>
+    fun findByUserId(userId: Long): Address?
 
     @Modifying
     @Query("delete from Address a where a.userId = :userId")

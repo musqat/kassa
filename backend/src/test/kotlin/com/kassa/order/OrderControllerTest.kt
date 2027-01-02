@@ -10,7 +10,6 @@ import com.kassa.common.security.TokenIssuer
 import com.kassa.order.domain.OrderStatus
 import com.kassa.order.domain.ShippingInfo
 import com.kassa.order.dto.PlaceOrderRequest
-import com.kassa.order.repository.AddressRepository
 import com.kassa.order.repository.OrderRepository
 import com.kassa.support.IntegrationTest
 import com.kassa.support.awaitLockWait
@@ -39,7 +38,6 @@ class OrderControllerTest : IntegrationTest() {
 
     @Autowired private lateinit var mockMvc: MockMvc
     @Autowired private lateinit var orderRepository: OrderRepository
-    @Autowired private lateinit var addressRepository: AddressRepository
     @Autowired private lateinit var cartItemRepository: CartItemRepository
     @Autowired private lateinit var productRepository: ProductRepository
     @Autowired private lateinit var categoryRepository: CategoryRepository
