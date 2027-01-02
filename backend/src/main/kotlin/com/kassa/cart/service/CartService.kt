@@ -10,6 +10,7 @@ import com.kassa.catalog.repository.ProductRepository
 import com.kassa.common.error.BusinessException
 import com.kassa.common.error.ErrorCode
 import com.kassa.pricing.ShippingPolicy
+import com.kassa.user.repository.UserRepository
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -18,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional
 class CartService(
     private val cartItemRepository: CartItemRepository,
     private val productRepository: ProductRepository,
+    private val userRepository: UserRepository,
 ) {
 
     /** 숨김 상품은 목록에서 빼고, 담을 수 없는 줄은 합계에서 뺀다 */
@@ -56,7 +58,10 @@ class CartService(
             throw BusinessException(ErrorCode.PRODUCT_NOT_ORDERABLE)
         }
 
-        val existing = cartItemRepository.findByUserIdAndProductId(userId, request.productId)
+        // 회원 행을 잠가 같은 회원의 담기를 차례로 처리. 동시에 담아도 한 줄
+        userRepository.findForUpdate(userId) ?: throw BusinessException(ErrorCode.UNAUTHORIZED)
+
+        val existing = cartItemRepository.findWithLockByUserIdAndProductId(userId, request.productId)
 
         if (existing != null) {
             existing.increase(request.quantity)
@@ -68,7 +73,7 @@ class CartService(
     @Transactional
     fun changeQuantity(userId: Long, itemId: Long, quantity: Int) {
         val item =
-            cartItemRepository.findByIdAndUserId(itemId, userId)
+            cartItemRepository.findWithLockByIdAndUserId(itemId, userId)
                 ?: throw BusinessException(ErrorCode.CART_ITEM_NOT_FOUND)
 
         item.changeQuantity(quantity)
@@ -76,10 +81,8 @@ class CartService(
 
     @Transactional
     fun remove(userId: Long, itemId: Long) {
-        val item =
-            cartItemRepository.findByIdAndUserId(itemId, userId)
-                ?: throw BusinessException(ErrorCode.CART_ITEM_NOT_FOUND)
-
-        cartItemRepository.delete(item)
+        if (cartItemRepository.deleteByIdAndUserId(itemId, userId) == 0) {
+            throw BusinessException(ErrorCode.CART_ITEM_NOT_FOUND)
+        }
     }
 }

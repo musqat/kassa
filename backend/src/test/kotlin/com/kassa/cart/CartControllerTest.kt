@@ -10,15 +10,18 @@ import com.kassa.catalog.repository.CategoryRepository
 import com.kassa.catalog.repository.ProductRepository
 import com.kassa.common.security.TokenIssuer
 import com.kassa.support.IntegrationTest
+import com.kassa.support.awaitLockWait
 import com.kassa.user.domain.Role
 import com.kassa.user.domain.User
 import com.kassa.user.repository.EmailTokenRepository
 import com.kassa.user.repository.UserRepository
+import org.assertj.core.api.Assertions.assertThat
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActionsDsl
@@ -26,7 +29,11 @@ import org.springframework.test.web.servlet.delete
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @AutoConfigureMockMvc
 class CartControllerTest : IntegrationTest() {
@@ -60,6 +67,12 @@ class CartControllerTest : IntegrationTest() {
 
     @Autowired
     private lateinit var tokenIssuer: TokenIssuer
+
+    @Autowired
+    private lateinit var jdbcTemplate: JdbcTemplate
+
+    @Autowired
+    private lateinit var transactionTemplate: TransactionTemplate
 
     private lateinit var water: Product
     private lateinit var kettle: Product
@@ -165,6 +178,28 @@ class CartControllerTest : IntegrationTest() {
             jsonPath("$.shippingFee") { value(3_000) }
             jsonPath("$.totalAmount") { value(12_600) }
             jsonPath("$.freeShippingRemaining") { value(20_400) }
+        }
+    }
+
+    @Test
+    fun `같은 상품을 동시에 두 번 담아도 한 줄에 수량이 합쳐진다`() {
+        val category = categoryRepository.findAll().first()
+
+        repeat(5) { round ->
+            val product = productRepository.save(Product(category, "동시 담기 $round", 1_000, stock = 10))
+            val pool = Executors.newFixedThreadPool(2)
+            val start = CountDownLatch(1)
+            val answers = (1..2).map {
+                pool.submit<Int> {
+                    start.await()
+                    addItem(product.id!!).andReturn().response.status
+                }
+            }
+            start.countDown()
+
+            assertThat(answers.map { it.get(10, TimeUnit.SECONDS) }).containsExactly(201, 201)
+            pool.shutdown()
+            assertThat(cartItemRepository.findAll().single { it.product.id == product.id }.quantity).isEqualTo(2)
         }
     }
 
@@ -381,5 +416,36 @@ class CartControllerTest : IntegrationTest() {
             jsonPath("$.totalAmount") { value(45_000) }
             jsonPath("$.freeShippingRemaining") { value(0) }
         }
+    }
+
+    @Test
+    fun `같은 줄을 동시에 두 번 지우면 늦은 쪽은 404 CART_001`() {
+        addItem(water.id!!)
+        val itemId = itemIdOf(water)
+        val pool = Executors.newSingleThreadExecutor()
+
+        val late = transactionTemplate.execute {
+            cartItemRepository.deleteAllByIdInBatch(listOf(itemId))
+            pool.submit<Int> { removeItem(itemId).andReturn().response.status }.also { jdbcTemplate.awaitLockWait() }
+        }!!
+
+        assertThat(late.get(10, TimeUnit.SECONDS)).isEqualTo(404)
+        pool.shutdown()
+    }
+
+    @Test
+    fun `수량을 바꾸는 사이 그 줄이 지워지면 404 CART_001`() {
+        addItem(water.id!!)
+        val itemId = itemIdOf(water)
+        val pool = Executors.newSingleThreadExecutor()
+
+        val late = transactionTemplate.execute {
+            cartItemRepository.deleteAllByIdInBatch(listOf(itemId))
+            pool.submit<Int> { changeQuantity(itemId, 3).andReturn().response.status }
+                .also { jdbcTemplate.awaitLockWait() }
+        }!!
+
+        assertThat(late.get(10, TimeUnit.SECONDS)).isEqualTo(404)
+        pool.shutdown()
     }
 }
