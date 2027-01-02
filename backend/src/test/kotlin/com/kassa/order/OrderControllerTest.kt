@@ -6,9 +6,10 @@ import com.kassa.catalog.domain.Product
 import com.kassa.catalog.domain.ProductStatus
 import com.kassa.catalog.repository.CategoryRepository
 import com.kassa.catalog.repository.ProductRepository
-import com.kassa.common.crypto.PhoneCipher
 import com.kassa.common.security.TokenIssuer
 import com.kassa.order.domain.OrderStatus
+import com.kassa.order.domain.ShippingInfo
+import com.kassa.order.dto.PlaceOrderRequest
 import com.kassa.order.repository.AddressRepository
 import com.kassa.order.repository.OrderRepository
 import com.kassa.support.IntegrationTest
@@ -46,7 +47,6 @@ class OrderControllerTest : IntegrationTest() {
     @Autowired private lateinit var userRepository: UserRepository
     @Autowired private lateinit var passwordEncoder: PasswordEncoder
     @Autowired private lateinit var tokenIssuer: TokenIssuer
-    @Autowired private lateinit var phoneCipher: PhoneCipher
     @Autowired private lateinit var jdbcTemplate: JdbcTemplate
     @Autowired private lateinit var transactionTemplate: TransactionTemplate
 
@@ -210,16 +210,29 @@ class OrderControllerTest : IntegrationTest() {
     }
 
     @Test
-    fun `배송지를 저장하면 전화번호가 암호문으로 남는다`() {
+    fun `배송지의 이름 · 전화번호 · 주소는 암호문으로 저장된다`() {
         addToCart(water.id!!, 1)
 
         place(saveAddress = true).andExpect {
             status { isCreated() }
         }
 
-        val address = addressRepository.findByUserIdAndIsDefaultTrue(userId)!!
-        assertThat(address.phoneEnc).doesNotContain("1234", "5678")
-        assertThat(phoneCipher.decrypt(address.phoneEnc)).isEqualTo("010-1234-5678")
+        for (table in listOf("orders", "address")) {
+            val row = jdbcTemplate.queryForMap("select receiver, phone_enc, zipcode, addr1, addr2 from $table")
+            assertThat(row.values.map { it.toString() }).describedAs(table)
+                .noneMatch { stored -> PLAIN_PARTS.any { stored.contains(it) } }
+        }
+        val order = orderRepository.findAllByUserIdOrderByIdDesc(userId).first()
+        assertThat(order.receiver).isEqualTo("홍길동")
+        assertThat(order.addr1).isEqualTo("서울 강남구 테헤란로 1")
+    }
+
+    @Test
+    fun `주문 요청과 배송지를 문자열로 찍어도 이름 · 전화번호 · 주소가 나오지 않는다`() {
+        val request = PlaceOrderRequest("홍길동", "010-1234-5678", "06236", "서울 강남구 테헤란로 1", "10층")
+        val shipping = ShippingInfo("홍길동", "010-1234-5678", "06236", "서울 강남구 테헤란로 1", "10층")
+
+        assertThat("$request $shipping").doesNotContain(PLAIN_PARTS)
     }
 
     @Test
@@ -256,5 +269,9 @@ class OrderControllerTest : IntegrationTest() {
 
         assertThat(late.get(10, TimeUnit.SECONDS)).isEqualTo(400)
         pool.shutdown()
+    }
+
+    private companion object {
+        val PLAIN_PARTS = listOf("홍길동", "1234", "5678", "06236", "강남구", "10층")
     }
 }

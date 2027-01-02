@@ -1,9 +1,11 @@
 package com.kassa.order.domain
 
+import com.kassa.common.crypto.PersonalDataCipher
 import com.kassa.common.error.BusinessException
 import com.kassa.common.error.ErrorCode
 import jakarta.persistence.CascadeType
 import jakarta.persistence.Column
+import jakarta.persistence.Convert
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
@@ -48,18 +50,24 @@ class Order(
     var status: OrderStatus = OrderStatus.PENDING
         protected set
 
+    @Convert(converter = PersonalDataCipher::class)
     var receiver: String = shipping.receiver
         protected set
 
-    var phoneEnc: String = shipping.phoneEnc
+    @Column(name = "phone_enc")
+    @Convert(converter = PersonalDataCipher::class)
+    var phone: String = shipping.phone
         protected set
 
+    @Convert(converter = PersonalDataCipher::class)
     var zipcode: String = shipping.zipcode
         protected set
 
+    @Convert(converter = PersonalDataCipher::class)
     var addr1: String = shipping.addr1
         protected set
 
+    @Convert(converter = PersonalDataCipher::class)
     var addr2: String? = shipping.addr2
         protected set
 
@@ -133,8 +141,11 @@ class Order(
 // 주문 시점의 배송지를 값으로 옮긴다
 data class ShippingInfo(
     val receiver: String,
-    val phoneEnc: String,
+    val phone: String,
     val zipcode: String,
     val addr1: String,
     val addr2: String?,
-)
+) {
+    // 개인정보는 로그에 남기지 않음
+    override fun toString() = "ShippingInfo(***)"
+}

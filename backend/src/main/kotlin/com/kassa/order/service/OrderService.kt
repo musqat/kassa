@@ -3,8 +3,6 @@ package com.kassa.order.service
 import com.kassa.cart.repository.CartItemRepository
 import com.kassa.catalog.domain.ProductStatus
 import com.kassa.catalog.repository.ProductRepository
-import com.kassa.common.crypto.PhoneCipher
-import com.kassa.common.crypto.maskPhone
 import com.kassa.common.error.BusinessException
 import com.kassa.common.error.ErrorCode
 import com.kassa.order.domain.Address
@@ -41,7 +39,6 @@ class OrderService(
     private val productRepository: ProductRepository,
     private val paymentRepository: PaymentRepository,
     private val orderNoGenerator: OrderNoGenerator,
-    private val phoneCipher: PhoneCipher,
     private val transactionTemplate: TransactionTemplate,
     private val clock: Clock,
 ) {
@@ -70,10 +67,9 @@ class OrderService(
         val itemAmount = lines.sumOf { locked.getValue(it.product.id!!).price * it.quantity }
         val shippingFee = ShippingPolicy.feeFor(itemAmount)
 
-        // 전화번호는 암호화해서 담는다
         val shipping = ShippingInfo(
             receiver = request.receiver.trim(),
-            phoneEnc = phoneCipher.encrypt(request.phone),
+            phone = request.phone,
             zipcode = request.zipcode,
             addr1 = request.addr1.trim(),
             addr2 = request.addr2?.trim(),
@@ -184,7 +180,7 @@ class OrderService(
     @Transactional(readOnly = true)
     fun findMyOrders(userId: Long): List<OrderResponse> {
         return orderRepository.findAllByUserIdOrderByIdDesc(userId)
-            .map { OrderResponse.of(it, maskPhone(phoneCipher.decrypt(it.phoneEnc))) }
+            .map { OrderResponse.of(it) }
     }
 
     @Transactional(readOnly = true)
@@ -199,7 +195,7 @@ class OrderService(
         val inProgress = order.status == OrderStatus.PENDING &&
             payments.any { it.status == PaymentStatus.REQUESTED || it.status == PaymentStatus.PAID }
 
-        return OrderResponse.of(order, maskPhone(phoneCipher.decrypt(order.phoneEnc)), method, inProgress)
+        return OrderResponse.of(order, method, inProgress)
     }
 
     // 드물지만 겹칠 수 있다. 한 번 더 만들어 보고 그래도 겹치면 예외

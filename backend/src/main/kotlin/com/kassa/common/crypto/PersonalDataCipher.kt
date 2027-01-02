@@ -1,5 +1,6 @@
 package com.kassa.common.crypto
 
+import jakarta.persistence.AttributeConverter
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
 import java.security.SecureRandom
@@ -8,13 +9,17 @@ import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-// 저장 형식은 Base64(iv):Base64(암호문)
+// 개인정보 컬럼 암호화. 엔티티에는 평문, DB 에는 Base64(iv):Base64(암호문)
 @Component
-class PhoneCipher(
+class PersonalDataCipher(
     @Value("\${app.crypto.phone-key}") key: String,
-) {
+) : AttributeConverter<String, String> {
     private val secretKey = SecretKeySpec(Base64.getDecoder().decode(key), "AES")
     private val random = SecureRandom()
+
+    override fun convertToDatabaseColumn(attribute: String?): String? = attribute?.let(::encrypt)
+
+    override fun convertToEntityAttribute(dbData: String?): String? = dbData?.let(::decrypt)
 
     fun encrypt(plain: String): String {
         val iv = ByteArray(IV_LENGTH)

@@ -6,9 +6,9 @@ import org.junit.jupiter.api.Test
 import java.util.Base64
 import javax.crypto.AEADBadTagException
 
-class PhoneCipherTest {
+class PersonalDataCipherTest {
 
-    private val cipher = PhoneCipher(Base64.getEncoder().encodeToString("a".repeat(32).toByteArray()))
+    private val cipher = PersonalDataCipher(Base64.getEncoder().encodeToString("a".repeat(32).toByteArray()))
 
     @Test
     fun `암호화한 값을 다시 읽으면 원문이다`() {
@@ -18,7 +18,7 @@ class PhoneCipherTest {
     }
 
     @Test
-    fun `같은 번호도 암호문이 매번 다르다`() {
+    fun `같은 값도 암호문이 매번 다르다`() {
         val first = cipher.encrypt("010-1234-5678")
         val second = cipher.encrypt("010-1234-5678")
 
@@ -47,5 +47,11 @@ class PhoneCipherTest {
 
         assertThatThrownBy { cipher.decrypt(broken) }
             .isInstanceOf(AEADBadTagException::class.java)
+    }
+
+    @Test
+    fun `빈 컬럼은 그대로 둔다`() {
+        assertThat(cipher.convertToDatabaseColumn(null)).isNull()
+        assertThat(cipher.convertToEntityAttribute(null)).isNull()
     }
 }

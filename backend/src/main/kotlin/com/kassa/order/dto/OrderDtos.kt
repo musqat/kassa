@@ -27,9 +27,8 @@ data class PlaceOrderRequest(
 
     val saveAddress: Boolean = false,
 ) {
-    // 전화번호는 로그에 남기지 않는다
-    override fun toString() =
-        "PlaceOrderRequest(receiver=$receiver, phone=***, zipcode=$zipcode, addr1=$addr1, addr2=$addr2)"
+    // 받는 사람 · 전화번호 · 주소는 로그에 남기지 않음
+    override fun toString() = "PlaceOrderRequest(saveAddress=$saveAddress)"
 }
 
 data class PlaceOrderResponse(

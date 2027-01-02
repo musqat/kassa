@@ -43,7 +43,7 @@ data class AdminOrderDetailResponse(
     val method: String?,
 ) {
     companion object {
-        fun of(order: Order, loginId: String?, phone: String, method: String?) =
+        fun of(order: Order, loginId: String?, method: String?) =
             AdminOrderDetailResponse(
                 order = AdminOrderResponse.of(order, loginId),
                 items = order.items.map {
@@ -55,7 +55,7 @@ data class AdminOrderDetailResponse(
                         lineAmount = it.price * it.quantity,
                     )
                 },
-                phone = phone,
+                phone = order.phone,
                 zipcode = order.zipcode,
                 addr1 = order.addr1,
                 addr2 = order.addr2,
