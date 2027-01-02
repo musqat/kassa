@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { logIn, newAccount, signUpAndVerify } from "./helpers/account";
+import { changeStock, createProduct, endSale } from "./helpers/admin";
 import { ADMIN_LOGIN_ID, ADMIN_PASSWORD, API_BASE_URL } from "./helpers/env";
 
 const admin = {
@@ -54,4 +55,37 @@ test("일반 회원은 관리자 화면에서 홈으로 보낸다", async ({ pag
   await page.goto("/admin");
   await page.waitForURL("/");
   await expect(page.getByRole("link", { name: "관리자" })).toHaveCount(0);
+});
+
+test("재고를 바꾸지 않고 칸에서 나오면 그사이 바뀐 재고를 덮어쓰지 않는다", async ({ page }) => {
+  const name = await createProduct(20);
+  await logIn(page, admin);
+  await page.goto("/admin");
+  const stock = page.locator("li", { hasText: name }).locator("input[type=number]");
+  await expect(stock).toHaveValue("20");
+
+  // 화면을 띄워 둔 사이 재고가 바뀐 상황
+  await changeStock(name, 3);
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PATCH") sent.push(request.url());
+  });
+  await stock.focus();
+  await stock.blur();
+
+  expect(sent).toEqual([]);
+  await page.reload();
+  await expect(stock).toHaveValue("3");
+  await endSale(name);
+});
+
+test("관리자 화면을 보는 중에 토큰이 만료되면 로그인으로 보낸다", async ({ page }) => {
+  await logIn(page, admin);
+  await page.goto("/admin/orders");
+  await expect(page.getByRole("heading", { name: "관리자" })).toBeVisible();
+
+  await page.evaluate(() => localStorage.setItem("kassa.expiresAt", "1"));
+  await page.getByRole("link", { name: "상품", exact: true }).click();
+
+  await page.waitForURL("/login");
 });

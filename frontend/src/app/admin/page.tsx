@@ -67,13 +67,20 @@ export default function AdminProductsPage() {
     }
   }
 
-  async function handleStock(product: AdminProduct, stock: number) {
+  async function handleStock(product: AdminProduct, input: HTMLInputElement) {
+    // 바꾸지 않았거나 비운 칸은 보내지 않음. 그사이 팔린 수량을 화면의 옛 값으로 덮어쓰지 않음
+    if (input.value === "" || Number(input.value) === product.stock) {
+      input.value = String(product.stock);
+      return;
+    }
+
     try {
-      const updated = await changeStock(product.id, stock);
+      const updated = await changeStock(product.id, Number(input.value));
       setProducts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)));
       setError(null);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : "재고 수정에 실패했습니다");
+      input.value = String(product.stock);
       await load();
     }
   }
@@ -162,7 +169,11 @@ export default function AdminProductsPage() {
           placeholder="/products/water.jpg"
           className="border-line-strong h-10 rounded border px-3 text-sm sm:col-span-4"
         />
-        <button type="submit" className="bg-ink h-10 rounded px-4 text-sm text-white">
+        <button
+          type="submit"
+          disabled={categories.length === 0}
+          className="bg-ink h-10 rounded px-4 text-sm text-white disabled:opacity-40"
+        >
           등록
         </button>
       </form>
@@ -184,7 +195,7 @@ export default function AdminProductsPage() {
                 key={product.stock}
                 type="number"
                 defaultValue={product.stock}
-                onBlur={(event) => handleStock(product, Number(event.target.value))}
+                onBlur={(event) => handleStock(product, event.target)}
                 className="border-line-strong h-8 w-[70px] rounded border px-2 text-sm"
               />
             </label>
