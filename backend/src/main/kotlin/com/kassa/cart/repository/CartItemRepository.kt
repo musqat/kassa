@@ -32,4 +32,8 @@ interface CartItemRepository : JpaRepository<CartItem, Long> {
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     fun deleteAllByUserId(userId: Long)
+
+    // 결제가 끝난 주문의 상품 줄만 삭제
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    fun deleteAllByUserIdAndProductIdIn(userId: Long, productIds: Collection<Long>)
 }

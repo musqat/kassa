@@ -41,7 +41,7 @@ class OrderService(
     private val clock: Clock,
 ) {
 
-    // 장바구니를 주문으로 옮기고 재고를 선점한다. 장바구니는 결제가 끝난 뒤에 비운다
+    // 장바구니를 주문으로 옮기고 재고를 선점한다. 주문한 상품은 결제가 끝난 뒤에 장바구니에서 뺀다
     @Transactional
     fun place(userId: Long, request: PlaceOrderRequest): PlaceOrderResponse {
         val now = Instant.now(clock)

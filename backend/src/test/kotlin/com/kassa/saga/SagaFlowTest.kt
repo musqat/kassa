@@ -172,6 +172,21 @@ class SagaFlowTest : IntegrationTest() {
     }
 
     @Test
+    fun `주문한 뒤에 담은 상품은 결제가 끝나도 장바구니에 남는다`() {
+        val tea = productRepository.save(Product(water.category, "보리차", 3_000, stock = 10))
+        val orderNo = placeOrder()
+        mockMvc.post("/api/cart/items") {
+            header("Authorization", "Bearer $token")
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"productId":${tea.id},"quantity":1}"""
+        }
+
+        confirm(orderNo).andExpect { status { isOk() } }
+
+        assertThat(cartItemRepository.findAllByUserId(userId).map { it.product.id }).containsExactly(tea.id)
+    }
+
+    @Test
     fun `승인하면 결제에 거래 식별자와 PAID 가 남는다`() {
         val orderNo = placeOrder()
         confirm(orderNo).andExpect { status { isOk() } }
