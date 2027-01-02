@@ -1,5 +1,6 @@
 package com.kassa.order.dto
 
+import com.kassa.common.crypto.maskPhone
 import com.kassa.order.domain.Order
 import com.kassa.order.domain.OrderStatus
 import java.time.Instant
@@ -32,8 +33,7 @@ data class OrderResponse(
     val paymentInProgress: Boolean = false,
 ) {
     companion object {
-        // phone 은 복호화한 뒤 가린 값을 받는다
-        fun of(order: Order, phone: String, method: String? = null, paymentInProgress: Boolean = false) = OrderResponse(
+        fun of(order: Order, method: String? = null, paymentInProgress: Boolean = false) = OrderResponse(
             orderNo = order.orderNo,
             status = order.status,
             itemAmount = order.itemAmount,
@@ -43,7 +43,7 @@ data class OrderResponse(
                 OrderItemResponse(it.productId, it.productName, it.price, it.quantity, it.lineAmount)
             },
             receiver = order.receiver,
-            phone = phone,
+            phone = maskPhone(order.phone),
             zipcode = order.zipcode,
             addr1 = order.addr1,
             addr2 = order.addr2,

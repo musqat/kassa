@@ -4,7 +4,6 @@ import com.kassa.catalog.domain.Category
 import com.kassa.catalog.domain.Product
 import com.kassa.catalog.repository.CategoryRepository
 import com.kassa.catalog.repository.ProductRepository
-import com.kassa.common.crypto.PhoneCipher
 import com.kassa.common.security.TokenIssuer
 import com.kassa.order.domain.Order
 import com.kassa.order.domain.OrderItem
@@ -45,7 +44,6 @@ class AdminAttentionControllerTest : IntegrationTest() {
     @Autowired private lateinit var categoryRepository: CategoryRepository
     @Autowired private lateinit var userRepository: UserRepository
     @Autowired private lateinit var passwordEncoder: PasswordEncoder
-    @Autowired private lateinit var phoneCipher: PhoneCipher
     @Autowired private lateinit var tokenIssuer: TokenIssuer
     @Autowired private lateinit var clock: MutableClock
 
@@ -80,7 +78,7 @@ class AdminAttentionControllerTest : IntegrationTest() {
     private fun order(orderNo: String): Order {
         val shipping = ShippingInfo(
             receiver = "홍길동",
-            phoneEnc = phoneCipher.encrypt("010-1234-5678"),
+            phone = "010-1234-5678",
             zipcode = "06236",
             addr1 = "서울 강남구 테헤란로 1",
             addr2 = null,

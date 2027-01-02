@@ -37,7 +37,9 @@ data class ChangeNameRequest(
     @field:NotBlank
     @field:Size(max = 50)
     val name: String,
-)
+) {
+    override fun toString() = "ChangeNameRequest(name=***)"
+}
 
 data class ChangePasswordRequest(
     @field:NotBlank

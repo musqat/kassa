@@ -198,7 +198,7 @@ class WithdrawTest : IntegrationTest() {
     fun `탈퇴하면 저장한 배송지도 지워진다`() {
         signUpAndVerify()
         val userId = userRepository.findByEmail(email)!!.id!!
-        addressRepository.save(Address(userId, ShippingInfo("홍길동", "enc", "06236", "서울 강남구", null), isDefault = true))
+        addressRepository.save(Address(userId, ShippingInfo("홍길동", "010-1234-5678", "06236", "서울 강남구", null)))
 
         withdraw(loginToken()).andExpect { status { isNoContent() } }
 

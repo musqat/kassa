@@ -3,25 +3,39 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { Field, FormError, SubmitButton } from "@/components/form/Field";
-import { ApiError, getCart, placeOrder, type Cart } from "@/lib/api";
+import { AddressFields, EMPTY_ADDRESS } from "@/components/form/AddressFields";
+import { FormError, SubmitButton } from "@/components/form/Field";
+import { ApiError, getAddress, getCart, placeOrder, type Cart } from "@/lib/api";
 import { formatPrice } from "@/lib/format";
+
+// 못 불러오면 null. 빈 칸으로 열어 주문은 할 수 있게 함
+async function loadDefaultAddress() {
+  try {
+    return await getAddress();
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) throw e;
+    return null;
+  }
+}
 
 export default function CheckoutPage() {
   const router = useRouter();
   const [cart, setCart] = useState<Cart | null>(null);
-  const [receiver, setReceiver] = useState("");
-  const [phone, setPhone] = useState("");
-  const [zipcode, setZipcode] = useState("");
-  const [addr1, setAddr1] = useState("");
-  const [addr2, setAddr2] = useState("");
+  const [address, setAddress] = useState(EMPTY_ADDRESS);
+  const [hasDefault, setHasDefault] = useState(false);
+  const [saveAsDefault, setSaveAsDefault] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
   const load = useCallback(
     () =>
-      getCart()
-        .then(setCart)
+      Promise.all([getCart(), loadDefaultAddress()])
+        .then(([loaded, saved]) => {
+          if (saved) setAddress(saved);
+          setHasDefault(Boolean(saved));
+          setSaveAsDefault(saved === undefined);
+          setCart(loaded);
+        })
         .catch((e) => {
           if (e instanceof ApiError && e.status === 401) {
             router.replace("/login");
@@ -43,14 +57,7 @@ export default function CheckoutPage() {
     setPending(true);
 
     try {
-      const { orderNo, payable } = await placeOrder({
-        receiver,
-        phone,
-        zipcode,
-        addr1,
-        addr2,
-        saveAddress: true,
-      });
+      const { orderNo, payable } = await placeOrder({ ...address, saveAddress: saveAsDefault });
 
       // 금액 사전 등록이 실패하면 결제창을 열 수 없다. 주문은 남고 만료 스케줄러가 정리한다
       router.push(payable ? `/payments/${orderNo}` : `/orders/${orderNo}`);
@@ -126,23 +133,18 @@ export default function CheckoutPage() {
         onSubmit={handleSubmit}
       >
         <h2 className="text-sm font-bold">배송지</h2>
-        <Field label="받는 사람" value={receiver} onChange={setReceiver} autoComplete="name" />
-        <Field
-          label="연락처"
-          value={phone}
-          onChange={setPhone}
-          placeholder="010-1234-5678"
-          autoComplete="tel"
-        />
-        <Field
-          label="우편번호"
-          value={zipcode}
-          onChange={setZipcode}
-          placeholder="06236"
-          autoComplete="postal-code"
-        />
-        <Field label="주소" value={addr1} onChange={setAddr1} autoComplete="street-address" />
-        <Field label="상세 주소" value={addr2} onChange={setAddr2} />
+        <AddressFields value={address} onChange={setAddress} />
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={saveAsDefault}
+            onChange={(event) => setSaveAsDefault(event.target.checked)}
+          />
+          기본 배송지로 저장
+        </label>
+        {hasDefault && !saveAsDefault && (
+          <p className="text-subtle text-xs">고친 배송지는 이번 주문에만 씁니다</p>
+        )}
 
         <FormError message={error} />
         <SubmitButton disabled={pending}>주문하기</SubmitButton>

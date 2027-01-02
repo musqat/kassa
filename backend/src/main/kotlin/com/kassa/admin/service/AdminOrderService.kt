@@ -2,7 +2,6 @@ package com.kassa.admin.service
 
 import com.kassa.admin.dto.AdminOrderDetailResponse
 import com.kassa.admin.dto.AdminOrderResponse
-import com.kassa.common.crypto.PhoneCipher
 import com.kassa.common.error.BusinessException
 import com.kassa.common.error.ErrorCode
 import com.kassa.order.domain.OrderStatus
@@ -20,7 +19,6 @@ class AdminOrderService(
     private val orderRepository: OrderRepository,
     private val userRepository: UserRepository,
     private val paymentRepository: PaymentRepository,
-    private val phoneCipher: PhoneCipher,
     private val clock: Clock,
 ) {
 
@@ -50,8 +48,6 @@ class AdminOrderService(
         return AdminOrderDetailResponse.of(
             order = order,
             loginId = loginId,
-            // 배송하려면 전체 번호가 있어야 한다. 목록에는 번호를 주지 않는다
-            phone = phoneCipher.decrypt(order.phoneEnc),
             method = method,
         )
     }

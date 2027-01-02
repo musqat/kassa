@@ -1,5 +1,6 @@
 package com.kassa.user
 
+import com.kassa.common.crypto.PersonalDataCipher
 import com.kassa.support.IntegrationTest
 import com.kassa.support.awaitLockWait
 import com.kassa.user.domain.User
@@ -31,6 +32,7 @@ class AccountConcurrencyTest : IntegrationTest() {
     @Autowired private lateinit var passwordEncoder: PasswordEncoder
     @Autowired private lateinit var jdbcTemplate: JdbcTemplate
     @Autowired private lateinit var transactionTemplate: TransactionTemplate
+    @Autowired private lateinit var cipher: PersonalDataCipher
 
     private lateinit var pool: ExecutorService
 
@@ -92,7 +94,8 @@ class AccountConcurrencyTest : IntegrationTest() {
 
         val late = transactionTemplate.execute {
             jdbcTemplate.update(
-                "insert into users (login_id, email, password_hash, name, email_verified_at) values ('kim02', 'c@example.com', '!', '김', now())",
+                "insert into users (login_id, email, password_hash, name, email_verified_at) values ('kim02', 'c@example.com', '!', ?, now())",
+                cipher.encrypt("김철수"),
             )
             pool.submit<Int> { signUp("kim02", "b@example.com") }.also { jdbcTemplate.awaitLockWait() }
         }!!

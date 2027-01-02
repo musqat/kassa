@@ -1,6 +1,8 @@
 package com.kassa.payment.inbox
 
+import com.kassa.common.crypto.PersonalDataCipher
 import jakarta.persistence.Column
+import jakarta.persistence.Convert
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
@@ -26,6 +28,7 @@ class WebhookInbox(
     var eventId: String = eventId
         protected set
 
+    @Convert(converter = PersonalDataCipher::class)
     var payload: String = payload
         protected set
 

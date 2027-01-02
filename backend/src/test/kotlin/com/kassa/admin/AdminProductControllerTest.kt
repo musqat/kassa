@@ -284,7 +284,7 @@ class AdminProductControllerTest : IntegrationTest() {
 
     /** 주문 이력을 하나 만든다. 결제까지 가지 않고 줄만 남긴다 */
     private fun placeOrderWith(product: Product) {
-        val shipping = ShippingInfo("홍길동", "enc", "06236", "서울 강남구 테헤란로 1", null)
+        val shipping = ShippingInfo("홍길동", "010-1234-5678", "06236", "서울 강남구 테헤란로 1", null)
         val order = Order("20260930-TESTTEST", userId, product.price, 3_000, shipping)
         order.addItem(OrderItem.of(product, 1))
 

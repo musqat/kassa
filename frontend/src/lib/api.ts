@@ -94,13 +94,18 @@ export type ConfirmPaymentResult = {
 // 가짜 게이트웨이가 다음 승인을 어떻게 끝낼지
 export type FakeOutcome = "SUCCESS" | "FAIL" | "TIMEOUT";
 
-export type PlaceOrderInput = {
+// 배송지. 주문과 기본 배송지가 같은 모양
+export type Address = {
   receiver: string;
   phone: string;
   zipcode: string;
   addr1: string;
-  addr2?: string;
-  saveAddress?: boolean;
+  addr2: string | null;
+};
+
+export type PlaceOrderInput = Address & {
+  // 기본 배송지로도 저장
+  saveAddress: boolean;
 };
 
 // 백엔드 ProblemDetail 에서 쓰는 필드
@@ -122,8 +127,34 @@ export class ApiError extends Error {
   }
 }
 
+// 입력 오류 안내에 쓰는 칸 이름
+const FIELD_LABELS: Record<string, string> = {
+  loginId: "아이디",
+  email: "이메일",
+  password: "비밀번호",
+  currentPassword: "지금 비밀번호",
+  newPassword: "새 비밀번호",
+  name: "이름",
+  receiver: "받는 사람",
+  phone: "연락처",
+  zipcode: "우편번호",
+  addr1: "주소",
+  addr2: "상세 주소",
+  quantity: "수량",
+  price: "가격",
+  stock: "재고",
+  thumbnailUrl: "이미지 주소",
+};
+
+// "phone: 형식이 아닙니다" 를 "연락처: 형식이 아닙니다" 로 바꿈
+function withFieldLabels(detail: string): string {
+  return detail.replace(/([a-zA-Z0-9]+): /g, (all, field) =>
+    Object.hasOwn(FIELD_LABELS, field) ? `${FIELD_LABELS[field]}: ` : all,
+  );
+}
+
 type Options = {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   // 토큰이 필요한 요청. 서버 컴포넌트에서는 못 쓴다
   auth?: boolean;
@@ -162,7 +193,7 @@ async function request<T>(path: string, options: Options = {}): Promise<T> {
     res.status,
     problem?.code,
     problem?.requestId,
-    problem?.detail ?? "잠시 뒤 다시 시도해 주세요",
+    problem?.detail ? withFieldLabels(problem.detail) : "잠시 뒤 다시 시도해 주세요",
   );
 }
 
@@ -241,6 +272,19 @@ export function changePassword(currentPassword: string, newPassword: string): Pr
 
 export function withdraw(password: string): Promise<void> {
   return request<void>("/api/users/me", { method: "DELETE", body: { password }, auth: true });
+}
+
+// 저장한 기본 배송지. 없으면 undefined
+export function getAddress(): Promise<Address | undefined> {
+  return request<Address | undefined>("/api/users/me/address", { auth: true });
+}
+
+export function saveAddress(input: Address): Promise<void> {
+  return request<void>("/api/users/me/address", { method: "PUT", body: input, auth: true });
+}
+
+export function deleteAddress(): Promise<void> {
+  return request<void>("/api/users/me/address", { method: "DELETE", auth: true });
 }
 
 export function getCart(): Promise<Cart> {

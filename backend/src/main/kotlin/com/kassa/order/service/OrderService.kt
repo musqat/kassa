@@ -3,20 +3,15 @@ package com.kassa.order.service
 import com.kassa.cart.repository.CartItemRepository
 import com.kassa.catalog.domain.ProductStatus
 import com.kassa.catalog.repository.ProductRepository
-import com.kassa.common.crypto.PhoneCipher
-import com.kassa.common.crypto.maskPhone
 import com.kassa.common.error.BusinessException
 import com.kassa.common.error.ErrorCode
-import com.kassa.order.domain.Address
 import com.kassa.order.domain.Order
 import com.kassa.order.domain.OrderItem
 import com.kassa.order.domain.OrderNoGenerator
 import com.kassa.order.domain.OrderStatus
-import com.kassa.order.domain.ShippingInfo
 import com.kassa.order.dto.OrderResponse
 import com.kassa.order.dto.PlaceOrderRequest
 import com.kassa.order.dto.PlaceOrderResponse
-import com.kassa.order.repository.AddressRepository
 import com.kassa.order.repository.OrderRepository
 import com.kassa.payment.domain.PaymentStatus
 import com.kassa.payment.repository.PaymentRepository
@@ -36,12 +31,11 @@ private val log = LoggerFactory.getLogger(OrderService::class.java)
 @Service
 class OrderService(
     private val orderRepository: OrderRepository,
-    private val addressRepository: AddressRepository,
+    private val addressService: AddressService,
     private val cartItemRepository: CartItemRepository,
     private val productRepository: ProductRepository,
     private val paymentRepository: PaymentRepository,
     private val orderNoGenerator: OrderNoGenerator,
-    private val phoneCipher: PhoneCipher,
     private val transactionTemplate: TransactionTemplate,
     private val clock: Clock,
 ) {
@@ -53,6 +47,12 @@ class OrderService(
         val cartItems = cartItemRepository.findAllByUserId(userId)
         if (cartItems.isEmpty()) {
             throw BusinessException(ErrorCode.EMPTY_ORDER)
+        }
+
+        val shipping = request.toShippingInfo()
+        // 상품을 잠그기 전에 저장. 재고 잠금을 쥔 채 회원 행을 기다리지 않음
+        if (request.saveAddress) {
+            addressService.save(userId, shipping)
         }
 
         // 잠근 뒤의 상태로 판단한다. 먼저 읽어 두면 그 값이 영속성 컨텍스트에 남아 잠금이 헛돈다
@@ -70,15 +70,6 @@ class OrderService(
         val itemAmount = lines.sumOf { locked.getValue(it.product.id!!).price * it.quantity }
         val shippingFee = ShippingPolicy.feeFor(itemAmount)
 
-        // 전화번호는 암호화해서 담는다
-        val shipping = ShippingInfo(
-            receiver = request.receiver.trim(),
-            phoneEnc = phoneCipher.encrypt(request.phone),
-            zipcode = request.zipcode,
-            addr1 = request.addr1.trim(),
-            addr2 = request.addr2?.trim(),
-        )
-
         val order = Order(nextOrderNo(now), userId, itemAmount, shippingFee, shipping)
 
         lines.forEach { line ->
@@ -87,10 +78,6 @@ class OrderService(
         }
 
         orderRepository.save(order)
-
-        if (request.saveAddress) {
-            saveAddress(userId, shipping)
-        }
 
         return PlaceOrderResponse(order.orderNo, order.totalAmount)
 
@@ -184,7 +171,7 @@ class OrderService(
     @Transactional(readOnly = true)
     fun findMyOrders(userId: Long): List<OrderResponse> {
         return orderRepository.findAllByUserIdOrderByIdDesc(userId)
-            .map { OrderResponse.of(it, maskPhone(phoneCipher.decrypt(it.phoneEnc))) }
+            .map { OrderResponse.of(it) }
     }
 
     @Transactional(readOnly = true)
@@ -199,7 +186,7 @@ class OrderService(
         val inProgress = order.status == OrderStatus.PENDING &&
             payments.any { it.status == PaymentStatus.REQUESTED || it.status == PaymentStatus.PAID }
 
-        return OrderResponse.of(order, maskPhone(phoneCipher.decrypt(order.phoneEnc)), method, inProgress)
+        return OrderResponse.of(order, method, inProgress)
     }
 
     // 드물지만 겹칠 수 있다. 한 번 더 만들어 보고 그래도 겹치면 예외
@@ -209,11 +196,6 @@ class OrderService(
             if (!orderRepository.existsByOrderNo(candidate)) return candidate
         }
         throw IllegalStateException("주문번호를 만들지 못했습니다")
-    }
-
-    private fun saveAddress(userId: Long, shipping: ShippingInfo) {
-        addressRepository.findByUserIdAndIsDefaultTrue(userId)?.unsetDefault()
-        addressRepository.save(Address(userId, shipping, isDefault = true))
     }
 
     private companion object {

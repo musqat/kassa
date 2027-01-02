@@ -1,5 +1,6 @@
 package com.kassa.order.dto
 
+import com.kassa.order.domain.ShippingInfo
 import jakarta.validation.constraints.NotBlank
 import jakarta.validation.constraints.Pattern
 import jakarta.validation.constraints.Size
@@ -25,11 +26,13 @@ data class PlaceOrderRequest(
     @field:Size(max = 200)
     val addr2: String? = null,
 
+    // 기본 배송지로도 저장
     val saveAddress: Boolean = false,
 ) {
-    // 전화번호는 로그에 남기지 않는다
-    override fun toString() =
-        "PlaceOrderRequest(receiver=$receiver, phone=***, zipcode=$zipcode, addr1=$addr1, addr2=$addr2)"
+    fun toShippingInfo() = ShippingInfo(receiver.trim(), phone, zipcode, addr1.trim(), addr2?.trim())
+
+    // 받는 사람 · 전화번호 · 주소는 로그에 남기지 않음
+    override fun toString() = "PlaceOrderRequest(saveAddress=$saveAddress)"
 }
 
 data class PlaceOrderResponse(
