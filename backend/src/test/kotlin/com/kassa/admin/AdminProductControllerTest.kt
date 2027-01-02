@@ -226,6 +226,24 @@ class AdminProductControllerTest : IntegrationTest() {
     }
 
     @Test
+    fun `판매 종료한 상품은 다시 판매 중으로 바꿀 수 없다`() {
+        fun change(status: String): ResultActionsDsl =
+            mockMvc.patch("/api/admin/products/${water.id}/status") {
+                header("Authorization", "Bearer $adminToken")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"status": "$status"}"""
+            }
+        change("DELETED")
+
+        change("ON_SALE").andExpect {
+            status { isBadRequest() }
+            jsonPath("$.code") { value("COMMON_001") }
+        }
+
+        assertThat(productNow().status).isEqualTo(ProductStatus.DELETED)
+    }
+
+    @Test
     fun `참조가 없으면 삭제된다`() {
         mockMvc.delete("/api/admin/products/${water.id}") {
             header("Authorization", "Bearer $adminToken")
@@ -271,5 +289,23 @@ class AdminProductControllerTest : IntegrationTest() {
         order.addItem(OrderItem.of(product, 1))
 
         orderRepository.save(order)
+    }
+
+    @Test
+    fun `상품을 고쳐도 목록 순서는 최신순 그대로다`() {
+        repeat(3) { productRepository.save(Product(category, "상품 $it", 1_000, stock = 5)) }
+        val ids = productRepository.findAll().map { it.id!! }.sortedDescending()
+
+        ids.reversed().forEach { id ->
+            mockMvc.patch("/api/admin/products/$id/stock") {
+                header("Authorization", "Bearer $adminToken")
+                contentType = MediaType.APPLICATION_JSON
+                content = """{"stock":7}"""
+            }
+        }
+
+        products().andExpect {
+            ids.forEachIndexed { index, id -> jsonPath("$[$index].id") { value(id) } }
+        }
     }
 }

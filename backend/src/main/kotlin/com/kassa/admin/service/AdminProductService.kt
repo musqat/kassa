@@ -14,6 +14,7 @@ import com.kassa.catalog.repository.ProductRepository
 import com.kassa.common.error.BusinessException
 import com.kassa.common.error.ErrorCode
 import com.kassa.order.repository.OrderItemRepository
+import org.springframework.data.domain.Sort
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 
@@ -30,12 +31,12 @@ class AdminProductService(
     fun findAll(status: ProductStatus?): List<AdminProductResponse> {
         val statuses = if (status == null) ProductStatus.entries.toList() else listOf(status)
 
-        return productRepository.findByStatusIn(statuses).map { AdminProductResponse.from(it) }
+        return productRepository.findByStatusInOrderByIdDesc(statuses).map { AdminProductResponse.from(it) }
     }
 
     @Transactional(readOnly = true)
     fun findCategories(): List<CategoryResponse> =
-        categoryRepository.findAll().map { CategoryResponse.from(it) }
+        categoryRepository.findAll(Sort.by("sortOrder", "id")).map { CategoryResponse.from(it) }
 
     @Transactional
     fun create(request: CreateProductRequest): AdminProductResponse {
@@ -95,6 +96,8 @@ class AdminProductService(
         productRepository.delete(product)
     }
 
+    // 재고와 선점 수량을 덮어쓰지 않게 상품 행을 잠그고 읽음
     private fun find(id: Long): Product =
-        productRepository.findById(id).orElseThrow { BusinessException(ErrorCode.PRODUCT_NOT_FOUND) }
+        productRepository.findAllForUpdate(listOf(id)).firstOrNull()
+            ?: throw BusinessException(ErrorCode.PRODUCT_NOT_FOUND)
 }
