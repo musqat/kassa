@@ -1,8 +1,11 @@
 package com.kassa.user.service
 
+import java.net.Inet6Address
+import java.net.InetAddress
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.util.HexFormat
 import java.util.concurrent.ConcurrentHashMap
 import org.springframework.beans.factory.annotation.Value
 import org.springframework.stereotype.Component
@@ -25,7 +28,7 @@ class SignupRateLimiter(
         var accepted = false
 
         // 같은 IP 는 compute 가 한 번에 하나씩만 돌려서 동시에 몰려도 횟수가 새지 않는다
-        hits.compute(ip) { _, old ->
+        hits.compute(keyOf(ip)) { _, old ->
             val times = old ?: ArrayDeque()
             while (times.isNotEmpty() && times.first() < cutoff) times.removeFirst()
             if (times.size < max) {
@@ -43,6 +46,14 @@ class SignupRateLimiter(
         }
 
         return accepted
+    }
+
+    // 횟수를 세는 단위. IPv4 는 주소 그대로, IPv6 는 한 회선이 통째로 받는 앞 64비트
+    private fun keyOf(ip: String): String {
+        if (':' !in ip) return ip
+
+        val address = runCatching { InetAddress.getByName(ip.substringBefore('%')) }.getOrNull() ?: return ip
+        return if (address is Inet6Address) HexFormat.of().formatHex(address.address, 0, 8) else address.hostAddress
     }
 
     // 지금 들고 있는 IP 수
