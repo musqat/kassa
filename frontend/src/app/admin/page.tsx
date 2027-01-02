@@ -193,7 +193,8 @@ export default function AdminProductsPage() {
             <select
               value={product.status}
               onChange={(event) => handleStatus(product, event.target.value as ProductStatus)}
-              className="border-line-strong h-8 rounded border px-2 text-xs"
+              disabled={product.status === "DELETED"}
+              className="border-line-strong h-8 rounded border px-2 text-xs disabled:opacity-40"
             >
               {(Object.keys(STATUS_LABEL) as ProductStatus[]).map((status) => (
                 <option key={status} value={status}>

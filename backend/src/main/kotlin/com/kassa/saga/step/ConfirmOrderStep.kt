@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Propagation
 import org.springframework.transaction.annotation.Transactional
 
-// 주문 확정. 재고를 확정 차감하고 장바구니를 비운다
+// 주문 확정. 재고를 확정 차감하고 주문한 상품을 장바구니에서 뺀다
 @Component
 class ConfirmOrderStep(
     private val orderRepository: OrderRepository,
@@ -30,7 +30,7 @@ class ConfirmOrderStep(
     override fun execute(context: SagaContext): String? {
         val now = Instant.now(clock)
 
-        val order = orderRepository.findByOrderNoAndUserId(context.orderNo, context.userId)
+        val order = orderRepository.findWithLockByOrderNo(context.orderNo)?.takeIf { it.userId == context.userId }
             ?: throw BusinessException(ErrorCode.ORDER_NOT_FOUND)
 
         // 이 단계가 두 번 돌면 재고가 두 번 차감된다
@@ -44,7 +44,8 @@ class ConfirmOrderStep(
         val locked = productRepository.findAllForUpdate(productIds).associateBy { it.id!! }
         order.items.forEach { locked.getValue(it.productId).confirmReservation(it.quantity) }
 
-        cartItemRepository.deleteAllByUserId(context.userId)
+        // 주문한 뒤에 담은 다른 상품은 남김
+        cartItemRepository.deleteAllByUserIdAndProductIdIn(context.userId, productIds)
 
         return null
     }

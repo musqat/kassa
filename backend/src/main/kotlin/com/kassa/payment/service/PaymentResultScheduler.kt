@@ -28,5 +28,8 @@ class PaymentResultScheduler(
 
         val refunded = checker.refundClosed()
         if (refunded > 0) log.warn("닫힌 주문에 남은 결제 {}건 취소", refunded)
+
+        val finished = checker.finishCancels(staleAfter)
+        if (finished > 0) log.warn("끝나지 않은 결제 취소 {}건 마무리", finished)
     }
 }

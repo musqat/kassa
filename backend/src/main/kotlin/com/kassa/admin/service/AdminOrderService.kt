@@ -58,8 +58,14 @@ class AdminOrderService(
 
     @Transactional
     fun markShipped(orderNo: String): AdminOrderResponse {
-        val order = orderRepository.findByOrderNo(orderNo)
+        val order = orderRepository.findWithLockByOrderNo(orderNo)
             ?: throw BusinessException(ErrorCode.ORDER_NOT_FOUND)
+
+        // 결제 취소가 시작된 주문은 배송 처리하지 않음
+        if (paymentRepository.existsByOrderIdAndCancelIdempotencyKeyIsNotNull(order.id!!)) {
+            throw BusinessException(ErrorCode.ORDER_NOT_SHIPPABLE, "결제 취소가 진행 중인 주문입니다")
+        }
+
         order.markShipped(Instant.now(clock))
 
         val loginId = userRepository.findById(order.userId).orElse(null)?.loginId

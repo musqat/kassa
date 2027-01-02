@@ -1,5 +1,6 @@
 package com.kassa.saga
 
+import com.kassa.cart.repository.CartItemRepository
 import com.kassa.catalog.domain.Category
 import com.kassa.catalog.domain.Product
 import com.kassa.catalog.repository.CategoryRepository
@@ -52,6 +53,9 @@ class SagaConcurrencyTest : IntegrationTest() {
 
     @Autowired
     private lateinit var orderRepository: OrderRepository
+
+    @Autowired
+    private lateinit var cartItemRepository: CartItemRepository
 
     @Autowired
     private lateinit var productRepository: ProductRepository
@@ -263,6 +267,19 @@ class SagaConcurrencyTest : IntegrationTest() {
         // 승인된 결제는 남아 있어서 복구가 주문까지 확정
         clock.advance(Duration.ofMinutes(11))
         recoveryService.recoverStuck(Duration.ofMinutes(10))
+        assertPaidOnce(orderNo)
+    }
+
+    @Test
+    fun `주문을 확정하는 사이 장바구니에서 그 상품을 지워도 결제가 완료된다`() {
+        val orderNo = placeOrder()
+
+        val paid = transactionTemplate.execute {
+            cartItemRepository.deleteAllInBatch()
+            pool.submit<Int> { confirm(orderNo) }.also { jdbcTemplate.awaitLockWait() }
+        }!!
+
+        assertThat(paid.get(10, TimeUnit.SECONDS)).isEqualTo(200)
         assertPaidOnce(orderNo)
     }
 }

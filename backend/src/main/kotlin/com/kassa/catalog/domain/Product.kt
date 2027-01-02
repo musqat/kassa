@@ -116,7 +116,12 @@ class Product(
         this.price = price
     }
 
+    /** 상태 변경. 판매 종료한 상품은 되돌리기 불가 */
     fun changeStatus(status: ProductStatus) {
+        if (this.status == ProductStatus.DELETED && status != ProductStatus.DELETED) {
+            throw BusinessException(ErrorCode.INVALID_REQUEST, "판매 종료한 상품은 되돌릴 수 없습니다")
+        }
+
         this.status = status
     }
 }

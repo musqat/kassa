@@ -10,6 +10,7 @@ export function AddToCart({ productId, soldOut }: { productId: number; soldOut: 
   const [quantity, setQuantity] = useState(1);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
 
   async function handleAdd() {
     setMessage(null);
@@ -21,6 +22,7 @@ export function AddToCart({ productId, soldOut }: { productId: number; soldOut: 
       return;
     }
 
+    setPending(true);
     try {
       await addCartItem(productId, quantity);
       setMessage("장바구니에 담았습니다");
@@ -30,6 +32,8 @@ export function AddToCart({ productId, soldOut }: { productId: number; soldOut: 
         return;
       }
       setError(e instanceof ApiError ? e.message : "담기에 실패했습니다");
+    } finally {
+      setPending(false);
     }
   }
 
@@ -61,7 +65,7 @@ export function AddToCart({ productId, soldOut }: { productId: number; soldOut: 
       <button
         type="button"
         onClick={handleAdd}
-        disabled={soldOut}
+        disabled={soldOut || pending}
         className="bg-ink h-11 rounded-[var(--radius-field)] text-sm text-white transition-opacity hover:opacity-90 disabled:opacity-40"
       >
         {soldOut ? "품절" : "장바구니 담기"}

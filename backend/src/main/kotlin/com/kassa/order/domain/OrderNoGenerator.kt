@@ -6,7 +6,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-// 20260924-7F3A9C2B 모양. 포트원 paymentId 로도 쓰여서 영문·숫자·하이픈만 쓴다
+// 20260924-7F3A9C2B 모양. 토스 orderId 로도 쓰여 영문·숫자·하이픈만 사용
 @Component
 class OrderNoGenerator {
 

@@ -18,9 +18,9 @@ class ProductService(
     /** 보이는 상품 목록. categoryId 가 있으면 그 카테고리만 */
     fun findAll(categoryId: Long?): List<ProductResponse> {
         val products = if (categoryId == null) {
-            productRepository.findByStatusIn(ProductStatus.VISIBLE)
+            productRepository.findByStatusInOrderByIdDesc(ProductStatus.VISIBLE)
         }else{
-            productRepository.findByCategoryIdAndStatusIn(categoryId, ProductStatus.VISIBLE)
+            productRepository.findByCategoryIdAndStatusInOrderByIdDesc(categoryId, ProductStatus.VISIBLE)
         }
 
         return products.map(ProductResponse::from)

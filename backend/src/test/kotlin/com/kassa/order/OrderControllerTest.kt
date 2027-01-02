@@ -12,6 +12,7 @@ import com.kassa.order.domain.OrderStatus
 import com.kassa.order.repository.AddressRepository
 import com.kassa.order.repository.OrderRepository
 import com.kassa.support.IntegrationTest
+import com.kassa.support.awaitLockWait
 import com.kassa.user.domain.Role
 import com.kassa.user.domain.User
 import com.kassa.user.repository.EmailTokenRepository
@@ -22,11 +23,15 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.security.crypto.password.PasswordEncoder
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActionsDsl
 import org.springframework.test.web.servlet.post
+import org.springframework.transaction.support.TransactionTemplate
 import java.time.Instant
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @AutoConfigureMockMvc
 class OrderControllerTest : IntegrationTest() {
@@ -42,6 +47,8 @@ class OrderControllerTest : IntegrationTest() {
     @Autowired private lateinit var passwordEncoder: PasswordEncoder
     @Autowired private lateinit var tokenIssuer: TokenIssuer
     @Autowired private lateinit var phoneCipher: PhoneCipher
+    @Autowired private lateinit var jdbcTemplate: JdbcTemplate
+    @Autowired private lateinit var transactionTemplate: TransactionTemplate
 
     private lateinit var water: Product
     private lateinit var kettle: Product
@@ -234,5 +241,20 @@ class OrderControllerTest : IntegrationTest() {
             status { isBadRequest() }
             jsonPath("$.code") { value("COMMON_001") }
         }
+    }
+
+    @Test
+    fun `주문하는 사이 담은 상품이 지워지면 400 ORDER_004`() {
+        addToCart(water.id!!, 2)
+        val pool = Executors.newSingleThreadExecutor()
+
+        val late = transactionTemplate.execute {
+            cartItemRepository.deleteAllInBatch()
+            productRepository.deleteAllByIdInBatch(listOf(water.id!!))
+            pool.submit<Int> { place().andReturn().response.status }.also { jdbcTemplate.awaitLockWait() }
+        }!!
+
+        assertThat(late.get(10, TimeUnit.SECONDS)).isEqualTo(400)
+        pool.shutdown()
     }
 }

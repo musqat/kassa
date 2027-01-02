@@ -123,6 +123,10 @@ class FakePaymentGateway(private val clock: Clock) : PaymentGateway {
         }
 
         val paid = payments[orderNo]
+        // 이미 취소된 결제는 그대로 돌려줌
+        if (paid?.status == GatewayStatus.CANCELED) {
+            return paid
+        }
         if (paid == null || paid.status != GatewayStatus.PAID) {
             throw GatewayException("취소할 결제가 없습니다", "FAKE_NOT_PAID")
         }

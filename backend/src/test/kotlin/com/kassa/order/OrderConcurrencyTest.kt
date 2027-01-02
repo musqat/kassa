@@ -1,5 +1,7 @@
 package com.kassa.order
 
+import com.kassa.admin.dto.EditProductRequest
+import com.kassa.admin.service.AdminProductService
 import com.kassa.cart.domain.CartItem
 import com.kassa.cart.repository.CartItemRepository
 import com.kassa.catalog.domain.Category
@@ -24,11 +26,15 @@ import java.time.Instant
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 class OrderConcurrencyTest : IntegrationTest() {
 
     @Autowired
     private lateinit var orderService: OrderService
+    @Autowired
+    private lateinit var adminProductService: AdminProductService
     @Autowired
     private lateinit var orderRepository: OrderRepository
     @Autowired
@@ -130,6 +136,27 @@ class OrderConcurrencyTest : IntegrationTest() {
         assertThat(result.outOfStock).isEqualTo(1)
         assertThat(result.reservedStock).isEqualTo(1)
         assertThat(orderRepository.count()).isEqualTo(1)
+    }
+
+    @Test
+    fun `관리자가 상품을 고치는 사이 들어온 주문의 선점 수량이 지워지지 않는다`() {
+        givenProduct(stock = 100)
+        val buyers = givenBuyers(20)
+        val categoryId = product.category.id!!
+        val stop = AtomicBoolean(false)
+        // 값이 바뀌어야 UPDATE 가 나가서 수정마다 이름 변경
+        val editing = thread {
+            var round = 0
+            while (!stop.get()) {
+                adminProductService.edit(product.id!!, EditProductRequest(categoryId, "한정판 머그컵 ${round++}", 19_000))
+            }
+        }
+
+        buyers.forEach { orderService.place(it, request()) }
+        stop.set(true)
+        editing.join()
+
+        assertThat(productRepository.findById(product.id!!).get().reservedStock).isEqualTo(20)
     }
 
     @Test

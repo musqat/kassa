@@ -177,4 +177,19 @@ class OrderExpiryTest : IntegrationTest() {
         assertThat(statusOf(again)).isEqualTo(OrderStatus.PENDING)
         assertThat(reservedStock()).isEqualTo(10)
     }
+
+    @Test
+    fun `한 주문을 접지 못해도 나머지 주문은 접는다`() {
+        val broken = placeOrder(3)
+        val fine = placeOrder(2)
+        // 선점 수량이 기록보다 적어 첫 주문의 선점을 풀 수 없는 상태
+        productRepository.save(productRepository.findById(water.id!!).get().apply { releaseReservation(3) })
+        clock.advance(Duration.ofMinutes(31))
+
+        val count = orderService.expireOverdue(expiry)
+
+        assertThat(count).isEqualTo(1)
+        assertThat(statusOf(broken)).isEqualTo(OrderStatus.PENDING)
+        assertThat(statusOf(fine)).isEqualTo(OrderStatus.FAILED)
+    }
 }

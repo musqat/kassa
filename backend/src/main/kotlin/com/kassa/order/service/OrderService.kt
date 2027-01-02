@@ -21,12 +21,17 @@ import com.kassa.order.repository.OrderRepository
 import com.kassa.payment.domain.PaymentStatus
 import com.kassa.payment.repository.PaymentRepository
 import com.kassa.pricing.ShippingPolicy
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
 import org.springframework.data.domain.Limit
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.util.UUID
+
+private val log = LoggerFactory.getLogger(OrderService::class.java)
 
 @Service
 class OrderService(
@@ -37,10 +42,11 @@ class OrderService(
     private val paymentRepository: PaymentRepository,
     private val orderNoGenerator: OrderNoGenerator,
     private val phoneCipher: PhoneCipher,
+    private val transactionTemplate: TransactionTemplate,
     private val clock: Clock,
 ) {
 
-    // 장바구니를 주문으로 옮기고 재고를 선점한다. 장바구니는 결제가 끝난 뒤에 비운다
+    // 장바구니를 주문으로 옮기고 재고를 선점한다. 주문한 상품은 결제가 끝난 뒤에 장바구니에서 뺀다
     @Transactional
     fun place(userId: Long, request: PlaceOrderRequest): PlaceOrderResponse {
         val now = Instant.now(clock)
@@ -53,7 +59,7 @@ class OrderService(
         val locked = productRepository.findAllForUpdate(cartItems.map { it.product.id!! })
             .associateBy { it.id!! }
 
-        val lines = cartItems.filter { locked.getValue(it.product.id!!).status == ProductStatus.ON_SALE }
+        val lines = cartItems.filter { locked[it.product.id!!]?.status == ProductStatus.ON_SALE }
         if (lines.isEmpty()) {
             throw BusinessException(ErrorCode.EMPTY_ORDER)
         }
@@ -90,12 +96,25 @@ class OrderService(
 
     }
 
+    // 결제한 주문의 취소 시작 표시. 주문 행을 잠근 채 결제에 취소 키 저장
+    @Transactional
+    fun beginCancel(userId: Long, orderNo: String) {
+        val order = orderRepository.findWithLockByOrderNo(orderNo)?.takeIf { it.userId == userId }
+            ?: throw BusinessException(ErrorCode.ORDER_NOT_FOUND)
+        if (order.status != OrderStatus.PAID) {
+            throw BusinessException(ErrorCode.ORDER_NOT_CANCELABLE)
+        }
+
+        paymentRepository.findByOrderIdAndStatus(order.id!!, PaymentStatus.PAID)
+            ?.startCancel(UUID.randomUUID().toString(), Instant.now(clock))
+    }
+
     // 주문을 CANCELED 로 닫고 재고를 되돌린다. 대행사 취소는 부르는 쪽이 이미 끝냈다
     // PENDING 이었으면 선점만 풀고, PAID 였으면 stock 에서 빠진 수량을 되돌린다
     @Transactional
     fun closeCanceled(userId: Long, orderNo: String) {
         val now = Instant.now(clock)
-        val order = orderRepository.findByOrderNoAndUserId(orderNo, userId)
+        val order = orderRepository.findWithLockByOrderNo(orderNo)?.takeIf { it.userId == userId }
             ?: throw BusinessException(ErrorCode.ORDER_NOT_FOUND)
         // cancel 뒤에는 CANCELED 라 원래 상태를 알 수 없다
         val wasPaid = order.status == OrderStatus.PAID
@@ -114,25 +133,38 @@ class OrderService(
     }
 
     // 결제 없이 기한이 지난 주문을 접는다. 한 번에 EXPIRE_BATCH 건씩
+    // 주문마다 따로 커밋해 한 건이 실패해도 나머지는 접음
     // skip 이 true 인 주문번호는 건드리지 않는다
-    @Transactional
     fun expireOverdue(expiry: Duration, skip: (String) -> Boolean = { false }): Int {
-        val now = Instant.now(clock)
-        val overdue = orderRepository.findExpired(OrderStatus.PENDING, now.minus(expiry), Limit.of(EXPIRE_BATCH))
-        val expired = overdue.filterNot { skip(it.orderNo) }
+        val cutoff = Instant.now(clock).minus(expiry)
+        val overdue = orderRepository
+            .findAllByStatusAndCreatedAtBeforeOrderByIdAsc(OrderStatus.PENDING, cutoff, Limit.of(EXPIRE_BATCH))
+            .map { it.orderNo }
 
-        expired.forEach { order ->
-            order.fail(now)
-            releaseStock(order)
+        return overdue.count { orderNo ->
+            try {
+                transactionTemplate.execute { expire(orderNo, skip) } == true
+            } catch (e: Exception) {
+                log.error("기한이 지난 주문 접기 실패: {}", orderNo, e)
+                false
+            }
         }
+    }
 
-        return expired.size
+    // 목록을 읽은 뒤 결제가 시작됐을 수 있어 잠근 뒤에 다시 확인
+    private fun expire(orderNo: String, skip: (String) -> Boolean): Boolean {
+        val order = orderRepository.findWithLockByOrderNo(orderNo)
+        if (order == null || order.status != OrderStatus.PENDING || skip(orderNo)) return false
+
+        order.fail(Instant.now(clock))
+        releaseStock(order)
+        return true
     }
 
     // 승인이 실패한 주문을 FAILED 로 닫고 선점을 푼다. PENDING 이 아니면 그대로 둔다
     @Transactional
     fun closeFailed(orderNo: String) {
-        val order = orderRepository.findByOrderNo(orderNo) ?: return
+        val order = orderRepository.findWithLockByOrderNo(orderNo) ?: return
         if (order.status != OrderStatus.PENDING) return
 
         order.fail(Instant.now(clock))

@@ -68,11 +68,12 @@ class PaymentStateTest {
     fun `취소 멱등키는 한 번 잡으면 바뀌지 않는다`() {
         val payment = paid()
 
-        val first = payment.startCancel("key-1")
-        val second = payment.startCancel("key-2")
+        val first = payment.startCancel("key-1", now)
+        val second = payment.startCancel("key-2", now.plusSeconds(60))
 
         assertThat(first).isEqualTo("key-1")
         assertThat(second).isEqualTo("key-1")
+        assertThat(payment.cancelRequestedAt).isEqualTo(now)
     }
 
     @Test

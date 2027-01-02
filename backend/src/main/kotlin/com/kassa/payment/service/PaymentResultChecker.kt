@@ -18,7 +18,7 @@ private val log = LoggerFactory.getLogger(PaymentResultChecker::class.java)
 
 // 타임아웃으로 결과를 모르는 결제를 대행사에 물어 확정한다
 // 주문 상태는 건드리지 않는다. 그 뒤는 사가 복구가 맡는다
-// 닫힌 주문에 승인된 결제가 남으면 취소한다
+// 닫힌 주문에 승인된 결제가 남으면 취소하고, 끝나지 않은 결제 취소는 다시 걸어 마무리한다
 @Service
 class PaymentResultChecker(
     private val recorder: PaymentResultRecorder,
@@ -83,6 +83,30 @@ class PaymentResultChecker(
         }
 
         return refunded
+    }
+
+    // 오래 끝나지 않은 결제 취소를 같은 키로 다시 요청하고 주문을 취소로 닫음. 리턴은 마무리한 건수
+    fun finishCancels(staleAfter: Duration): Int {
+        val cutoff = Instant.now(clock).minus(staleAfter)
+        val left = paymentRepository.findAllByStatusInAndOrderStatusAndCancelRequestedAtBeforeOrderByIdAsc(
+            listOf(PaymentStatus.PAID, PaymentStatus.CANCELED),
+            OrderStatus.PAID,
+            cutoff,
+            Limit.of(CHECK_BATCH),
+        )
+        var finished = 0
+
+        for (payment in left) {
+            val order = payment.order!!
+            try {
+                cancelOrderService.cancel(order.userId, order.orderNo)
+                finished++
+            } catch (e: Exception) {
+                log.warn("끝나지 않은 결제 취소 재시도 실패: {}", order.orderNo, e)
+            }
+        }
+
+        return finished
     }
 
     companion object {
