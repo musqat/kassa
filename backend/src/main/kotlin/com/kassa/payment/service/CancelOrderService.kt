@@ -41,6 +41,7 @@ class CancelOrderService(
 
         // 돈이 오간 주문이면 먼저 되돌린다. 취소가 실패하면 주문도 그대로 둔다
         if (order.status == OrderStatus.PAID) {
+            orderService.beginCancel(userId, orderNo)
             refund(order.id!!, orderNo)
         }
 

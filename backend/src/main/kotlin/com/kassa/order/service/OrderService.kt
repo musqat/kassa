@@ -27,6 +27,7 @@ import org.springframework.data.domain.Limit
 import java.time.Clock
 import java.time.Duration
 import java.time.Instant
+import java.util.UUID
 
 @Service
 class OrderService(
@@ -88,6 +89,19 @@ class OrderService(
 
         return PlaceOrderResponse(order.orderNo, order.totalAmount)
 
+    }
+
+    // 결제한 주문의 취소 시작 표시. 주문 행을 잠근 채 결제에 취소 키 저장
+    @Transactional
+    fun beginCancel(userId: Long, orderNo: String) {
+        val order = orderRepository.findWithLockByOrderNo(orderNo)?.takeIf { it.userId == userId }
+            ?: throw BusinessException(ErrorCode.ORDER_NOT_FOUND)
+        if (order.status != OrderStatus.PAID) {
+            throw BusinessException(ErrorCode.ORDER_NOT_CANCELABLE)
+        }
+
+        paymentRepository.findByOrderIdAndStatus(order.id!!, PaymentStatus.PAID)
+            ?.startCancel(UUID.randomUUID().toString())
     }
 
     // 주문을 CANCELED 로 닫고 재고를 되돌린다. 대행사 취소는 부르는 쪽이 이미 끝냈다

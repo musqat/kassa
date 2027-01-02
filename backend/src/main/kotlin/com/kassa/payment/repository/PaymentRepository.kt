@@ -23,6 +23,9 @@ interface PaymentRepository : JpaRepository<Payment, Long> {
 
     fun existsByOrderIdAndStatusIn(orderId: Long, statuses: Collection<PaymentStatus>): Boolean
 
+    // 결제 취소를 시작한 적이 있는 주문인지 확인
+    fun existsByOrderIdAndCancelIdempotencyKeyIsNotNull(orderId: Long): Boolean
+
     fun findAllByOrderIdInAndStatusIn(orderIds: Collection<Long>, statuses: Collection<PaymentStatus>): List<Payment>
 
     // 상태를 바꾸기 전에 지금 행을 잠그고 읽음
