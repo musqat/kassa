@@ -44,7 +44,7 @@ export function ProductBrowser({ products }: { products: Product[] }) {
   const range = PRICE_RANGES.find((r) => r.value === price);
   const visible = products
     .filter((p) => !range || range.match(p.price))
-    .filter((p) => !hideSoldOut || p.status !== "SOLD_OUT")
+    .filter((p) => !hideSoldOut || !p.soldOut)
     .sort(compare[sort]);
 
   return (

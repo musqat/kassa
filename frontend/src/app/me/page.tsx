@@ -9,17 +9,24 @@ import { clearToken } from "@/lib/auth";
 export default function MyPage() {
   const router = useRouter();
   const [user, setUser] = useState<User | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     getMe()
       .then(setUser)
-      .catch(() => router.replace("/login"));
+      .catch((e) => {
+        if (e instanceof ApiError && e.status === 401) {
+          router.replace("/login");
+          return;
+        }
+        setError(e instanceof ApiError ? e.message : "불러오기에 실패했습니다");
+      });
   }, [router]);
 
   if (user === null) {
     return (
       <main className="mx-auto w-full max-w-[440px] px-5 py-14">
-        <p className="text-muted text-sm">불러오는 중입니다</p>
+        <p className="text-muted text-sm">{error ?? "불러오는 중입니다"}</p>
       </main>
     );
   }

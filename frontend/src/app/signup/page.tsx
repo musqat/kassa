@@ -15,6 +15,7 @@ export default function SignupPage() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [sent, setSent] = useState(false);
+  const [resendResult, setResendResult] = useState<string | null>(null);
 
   async function handleCheckLoginId() {
     setIdCheck(null);
@@ -41,6 +42,16 @@ export default function SignupPage() {
     }
   }
 
+  async function handleResend() {
+    setResendResult(null);
+    try {
+      await resendVerification(email);
+      setResendResult("요청했습니다. 메일은 1분에 한 번만 보냅니다");
+    } catch (e) {
+      setResendResult(e instanceof ApiError ? e.message : "잠시 뒤 다시 시도해 주세요");
+    }
+  }
+
   if (sent) {
     return (
       <main className="mx-auto flex w-full max-w-[380px] flex-col gap-6 px-5 py-14">
@@ -51,11 +62,12 @@ export default function SignupPage() {
           </p>
           <button
             type="button"
-            onClick={() => resendVerification(email)}
+            onClick={handleResend}
             className="border-line-strong h-11 rounded-[var(--radius-field)] border text-sm"
           >
             인증 메일 다시 받기
           </button>
+          {resendResult && <p className="text-muted text-xs">{resendResult}</p>}
         </AuthCard>
         <Link href="/login" className="text-muted px-1 text-xs underline">
           로그인으로

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ApiError,
   changeCartQuantity,
@@ -18,11 +18,17 @@ export default function CartPage() {
   const router = useRouter();
   const [cart, setCart] = useState<Cart | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // 수량 저장은 누른 순서대로 하나씩 요청
+  const saving = useRef<Promise<unknown>>(Promise.resolve());
+  const unsaved = useRef(0);
 
   const load = useCallback(
     () =>
       getCart()
-        .then(setCart)
+        .then((loaded) => {
+          // 저장이 남았으면 아직 옛 수량이라 화면에 넣지 않음
+          if (unsaved.current === 0) setCart(loaded);
+        })
         .catch((e) => {
           if (e instanceof ApiError && e.status === 401) {
             router.replace("/login");
@@ -41,17 +47,32 @@ export default function CartPage() {
 
   async function change(itemId: number, quantity: number) {
     setError(null);
-    try {
-      await changeCartQuantity(itemId, quantity);
-    } catch (e) {
-      setError(e instanceof ApiError ? e.message : "수량 변경에 실패했습니다");
-    }
-    await load();
+    // 화면의 수량을 먼저 변경. 저장을 기다리지 않고 잇달아 눌러도 누른 만큼 반영
+    setCart(
+      (prev) =>
+        prev && {
+          ...prev,
+          items: prev.items.map((item) => (item.itemId === itemId ? { ...item, quantity } : item)),
+        },
+    );
+
+    unsaved.current += 1;
+    saving.current = saving.current
+      .then(() => changeCartQuantity(itemId, quantity))
+      .catch((e) => setError(e instanceof ApiError ? e.message : "수량 변경에 실패했습니다"));
+    await saving.current;
+    unsaved.current -= 1;
+
+    if (unsaved.current === 0) await load();
   }
 
   async function remove(itemId: number) {
     setError(null);
-    await removeCartItem(itemId).catch(() => undefined);
+    await removeCartItem(itemId).catch((e) => {
+      // 이미 없는 줄은 뺀 것과 같음
+      if (e instanceof ApiError && e.status === 404) return;
+      setError(e instanceof ApiError ? e.message : "빼기에 실패했습니다");
+    });
     await load();
   }
 

@@ -3,7 +3,8 @@
 import Link from "next/link";
 import { useState } from "react";
 import { AuthCard } from "@/components/form/AuthCard";
-import { Field, SubmitButton } from "@/components/form/Field";
+import { Field, FormError, SubmitButton } from "@/components/form/Field";
+import { ApiError } from "@/lib/api";
 
 type Props = {
   title: string;
@@ -18,14 +19,20 @@ export function EmailRequestForm({ title, hint, doneMessage, submitLabel, action
   const [email, setEmail] = useState("");
   const [done, setDone] = useState(false);
   const [pending, setPending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
+    setError(null);
     setPending(true);
-    // 실패해도 같은 안내를 보여준다
-    await action(email).catch(() => undefined);
-    setPending(false);
-    setDone(true);
+    try {
+      await action(email);
+      setDone(true);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "잠시 뒤 다시 시도해 주세요");
+    } finally {
+      setPending(false);
+    }
   }
 
   return (
@@ -43,6 +50,7 @@ export function EmailRequestForm({ title, hint, doneMessage, submitLabel, action
               hint={hint}
               autoComplete="email"
             />
+            <FormError message={error} />
             <SubmitButton disabled={pending}>{submitLabel}</SubmitButton>
           </form>
         )}

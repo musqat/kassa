@@ -12,6 +12,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     // 하이드레이션 첫 렌더의 role 은 아직 null 이다. 여기서는 저장소를 직접 읽는다
+    // 보는 중에 토큰이 만료돼도 다시 확인
     const current = getRole();
     if (current === "ADMIN") {
       return;
@@ -19,7 +20,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
     // 로그인을 안 했으면 로그인으로, 권한만 없으면 홈으로
     router.replace(current === null ? "/login" : "/");
-  }, [router]);
+  }, [role, router]);
 
   if (role !== "ADMIN") {
     return <p className="text-muted px-5 py-14 text-sm">확인 중입니다</p>;

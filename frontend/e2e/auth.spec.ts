@@ -55,3 +55,28 @@ test("비밀번호를 재설정하면 기존 로그인이 풀리고 새 비밀�
 
   await logIn(page, { ...account, password: "efgh5678" });
 });
+
+test("내 정보를 못 받아도 로그인 화면으로 보내지 않는다", async ({ page }) => {
+  const account = newAccount();
+  await signUpAndVerify(page, account);
+  await logIn(page, account);
+  await page.route("**/api/users/me", (route) =>
+    route.fulfill({ status: 503, headers: { "Access-Control-Allow-Origin": "*" } }),
+  );
+
+  await page.goto("/me");
+
+  await expect(page.getByText("잠시 뒤 다시 시도해 주세요")).toBeVisible();
+  await expect(page).toHaveURL("/me");
+});
+
+test("메일 요청이 실패하면 보냈다고 안내하지 않는다", async ({ page }) => {
+  await page.route("**/api/auth/password-reset", (route) => route.abort());
+
+  await page.goto("/forgot-password");
+  await page.getByLabel("이메일").fill("a@kassa.local");
+  await page.getByRole("button", { name: "재설정 링크 받기" }).click();
+
+  await expect(page.getByText("잠시 뒤 다시 시도해 주세요")).toBeVisible();
+  await expect(page.getByText("재설정 링크를 보냈습니다")).toHaveCount(0);
+});

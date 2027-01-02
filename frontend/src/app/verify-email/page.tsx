@@ -29,8 +29,13 @@ function VerifyEmail() {
 
   async function handleResend(event: React.FormEvent) {
     event.preventDefault();
-    await resendVerification(email).catch(() => undefined);
-    setResent(true);
+    setError(null);
+    try {
+      await resendVerification(email);
+      setResent(true);
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : "잠시 뒤 다시 시도해 주세요");
+    }
   }
 
   if (state === "checking") {

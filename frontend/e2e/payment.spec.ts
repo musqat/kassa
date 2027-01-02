@@ -100,3 +100,20 @@ test("금액이 다르면 승인되지 않고 주문이 닫힌다", async ({ pag
   await expect(page.getByText("결제 실패")).toBeVisible();
   await expect(page.getByRole("link", { name: "결제하기" })).toHaveCount(0);
 });
+
+test("승인 응답을 받지 못하면 실패가 아니라 확인하지 못했다고 안내한다", async ({ page }) => {
+  const url = "/payments/success?orderId=20260101-00000000&paymentKey=key&amount=1000";
+  const message = page.getByText("결제 결과를 확인하지 못했습니다");
+
+  await page.route("**/api/payments/confirm", (route) => route.abort());
+  await page.goto(url);
+  await expect(message).toBeVisible();
+
+  // 서버 오류도 승인 여부를 알 수 없음
+  await page.unroute("**/api/payments/confirm");
+  await page.route("**/api/payments/confirm", (route) =>
+    route.fulfill({ status: 500, headers: { "Access-Control-Allow-Origin": "*" } }),
+  );
+  await page.goto(url);
+  await expect(message).toBeVisible();
+});

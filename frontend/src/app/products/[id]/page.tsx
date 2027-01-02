@@ -12,7 +12,8 @@ export default async function ProductPage({ params }: PageProps<"/products/[id]"
 
   const { id } = await params;
   const product = await getProduct(Number(id)).catch((e) => {
-    if (e instanceof ApiError && e.status === 404) notFound();
+    // 숫자가 아닌 번호는 400
+    if (e instanceof ApiError && (e.status === 404 || e.status === 400)) notFound();
     throw e;
   });
 
