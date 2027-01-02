@@ -32,7 +32,7 @@ data class AdminOrderResponse(
     }
 }
 
-// 단건용. 주문 줄과 배송지까지 붙인다. 전화번호는 가린 값이 온다
+// 단건용. 주문 줄과 배송지 포함. 배송에 쓰는 전화번호는 가리지 않음
 data class AdminOrderDetailResponse(
     val order: AdminOrderResponse,
     val items: List<OrderItemResponse>,

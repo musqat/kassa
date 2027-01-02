@@ -4,13 +4,9 @@ import com.kassa.order.domain.Order
 import com.kassa.order.domain.OrderStatus
 import java.time.Instant
 import jakarta.persistence.LockModeType
-import jakarta.persistence.QueryHint
 import org.springframework.data.domain.Limit
 import org.springframework.data.jpa.repository.EntityGraph
 import org.springframework.data.jpa.repository.Lock
-import org.springframework.data.jpa.repository.Query
-import org.springframework.data.jpa.repository.QueryHints
-import org.springframework.data.repository.query.Param
 import org.springframework.data.jpa.repository.JpaRepository
 
 interface OrderRepository : JpaRepository<Order, Long> {
@@ -41,13 +37,10 @@ interface OrderRepository : JpaRepository<Order, Long> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     fun findWithLockByOrderNo(orderNo: String): Order?
 
-    // 다른 워커가 잡은 행은 건너뛴다. 인스턴스를 늘려도 같은 주문을 두 번 처리하지 않는다
-    @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @QueryHints(QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))
-    @Query("select o from Order o where o.status = :status and o.createdAt < :cutoff order by o.id")
-    fun findExpired(
-        @Param("status") status: OrderStatus,
-        @Param("cutoff") cutoff: Instant,
+    // 기한이 지난 주문. 오래된 순
+    fun findAllByStatusAndCreatedAtBeforeOrderByIdAsc(
+        status: OrderStatus,
+        cutoff: Instant,
         limit: Limit,
     ): List<Order>
 }
