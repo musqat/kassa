@@ -30,7 +30,7 @@ class ConfirmOrderStep(
     override fun execute(context: SagaContext): String? {
         val now = Instant.now(clock)
 
-        val order = orderRepository.findByOrderNoAndUserId(context.orderNo, context.userId)
+        val order = orderRepository.findWithLockByOrderNo(context.orderNo)?.takeIf { it.userId == context.userId }
             ?: throw BusinessException(ErrorCode.ORDER_NOT_FOUND)
 
         // 이 단계가 두 번 돌면 재고가 두 번 차감된다

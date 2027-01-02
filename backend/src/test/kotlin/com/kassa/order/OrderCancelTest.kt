@@ -25,6 +25,9 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActionsDsl
 import org.springframework.test.web.servlet.post
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @AutoConfigureMockMvc
 class OrderCancelTest : IntegrationTest() {
@@ -117,6 +120,30 @@ class OrderCancelTest : IntegrationTest() {
 
         assertThat(reservedStock()).isEqualTo(0)
         assertThat(productRepository.findById(water.id!!).get().availableStock()).isEqualTo(10)
+    }
+
+    @Test
+    fun `결제 전 주문을 동시에 두 번 취소하면 한쪽만 되고 선점은 한 번만 풀린다`() {
+        // 다른 회원의 선점. 두 번 풀리면 줄어드는 수량
+        placeOrder(otherToken)
+
+        repeat(3) {
+            val orderNo = placeOrder(quantity = 1)
+            val pool = Executors.newFixedThreadPool(2)
+            val start = CountDownLatch(1)
+            val answers = (1..2).map {
+                pool.submit<Int> {
+                    start.await()
+                    cancel(orderNo).andReturn().response.status
+                }
+            }
+            start.countDown()
+
+            assertThat(answers.map { it.get(10, TimeUnit.SECONDS) }).containsExactlyInAnyOrder(204, 409)
+            pool.shutdown()
+        }
+
+        assertThat(reservedStock()).isEqualTo(2)
     }
 
     @Test

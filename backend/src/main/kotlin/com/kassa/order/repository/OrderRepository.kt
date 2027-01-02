@@ -37,6 +37,10 @@ interface OrderRepository : JpaRepository<Order, Long> {
 
     fun findAllByOrderNoIn(orderNos: Collection<String>): List<Order>
 
+    // 상태를 바꾸기 전에 주문 행을 잠그고 읽음
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    fun findWithLockByOrderNo(orderNo: String): Order?
+
     // 다른 워커가 잡은 행은 건너뛴다. 인스턴스를 늘려도 같은 주문을 두 번 처리하지 않는다
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @QueryHints(QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))

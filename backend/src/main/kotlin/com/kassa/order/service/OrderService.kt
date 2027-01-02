@@ -95,7 +95,7 @@ class OrderService(
     @Transactional
     fun closeCanceled(userId: Long, orderNo: String) {
         val now = Instant.now(clock)
-        val order = orderRepository.findByOrderNoAndUserId(orderNo, userId)
+        val order = orderRepository.findWithLockByOrderNo(orderNo)?.takeIf { it.userId == userId }
             ?: throw BusinessException(ErrorCode.ORDER_NOT_FOUND)
         // cancel 뒤에는 CANCELED 라 원래 상태를 알 수 없다
         val wasPaid = order.status == OrderStatus.PAID
@@ -132,7 +132,7 @@ class OrderService(
     // 승인이 실패한 주문을 FAILED 로 닫고 선점을 푼다. PENDING 이 아니면 그대로 둔다
     @Transactional
     fun closeFailed(orderNo: String) {
-        val order = orderRepository.findByOrderNo(orderNo) ?: return
+        val order = orderRepository.findWithLockByOrderNo(orderNo) ?: return
         if (order.status != OrderStatus.PENDING) return
 
         order.fail(Instant.now(clock))

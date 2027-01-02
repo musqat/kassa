@@ -58,7 +58,7 @@ class AdminOrderService(
 
     @Transactional
     fun markShipped(orderNo: String): AdminOrderResponse {
-        val order = orderRepository.findByOrderNo(orderNo)
+        val order = orderRepository.findWithLockByOrderNo(orderNo)
             ?: throw BusinessException(ErrorCode.ORDER_NOT_FOUND)
         order.markShipped(Instant.now(clock))
 

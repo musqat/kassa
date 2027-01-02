@@ -7,6 +7,7 @@ import com.kassa.catalog.repository.ProductRepository
 import com.kassa.common.security.TokenIssuer
 import com.kassa.order.domain.OrderStatus
 import com.kassa.order.repository.OrderRepository
+import com.kassa.order.service.OrderService
 import com.kassa.payment.domain.PaymentStatus
 import com.kassa.payment.gateway.FakePaymentGateway
 import com.kassa.payment.repository.PaymentRepository
@@ -26,12 +27,16 @@ import org.springframework.test.web.servlet.ResultActionsDsl
 import org.springframework.test.web.servlet.get
 import org.springframework.test.web.servlet.post
 import java.time.Instant
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @AutoConfigureMockMvc
 class CancelPaidOrderTest : IntegrationTest() {
 
     @Autowired private lateinit var mockMvc: MockMvc
     @Autowired private lateinit var orderRepository: OrderRepository
+    @Autowired private lateinit var orderService: OrderService
     @Autowired private lateinit var productRepository: ProductRepository
     @Autowired private lateinit var categoryRepository: CategoryRepository
     @Autowired private lateinit var userRepository: UserRepository
@@ -188,6 +193,28 @@ class CancelPaidOrderTest : IntegrationTest() {
         }
 
         // reservedStock 까지 늘리면 아무도 안 잡은 수량이 선점으로 남는다
+        assertThat(productNow().stock).isEqualTo(10)
+        assertThat(productNow().reservedStock).isEqualTo(0)
+    }
+
+    @Test
+    fun `결제한 주문을 동시에 두 번 닫아도 한쪽만 되고 재고는 한 번만 돌아온다`() {
+        repeat(3) {
+            val orderNo = paidOrder(quantity = 1)
+            val pool = Executors.newFixedThreadPool(2)
+            val start = CountDownLatch(1)
+            val closed = (1..2).map {
+                pool.submit<Boolean> {
+                    start.await()
+                    runCatching { orderService.closeCanceled(userId, orderNo) }.isSuccess
+                }
+            }
+            start.countDown()
+
+            assertThat(closed.map { it.get(10, TimeUnit.SECONDS) }).containsExactlyInAnyOrder(true, false)
+            pool.shutdown()
+        }
+
         assertThat(productNow().stock).isEqualTo(10)
         assertThat(productNow().reservedStock).isEqualTo(0)
     }
