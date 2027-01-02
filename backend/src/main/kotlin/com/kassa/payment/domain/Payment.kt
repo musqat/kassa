@@ -50,6 +50,9 @@ class Payment(
     var cancelIdempotencyKey: String? = null
         protected set
 
+    var cancelRequestedAt: Instant? = null
+        protected set
+
     var failReason: String? = null
         protected set
 
@@ -91,11 +94,12 @@ class Payment(
         canceledAt = now
     }
 
-    /** 취소 멱등키 확보. 이미 있으면 그 값 */
-    fun startCancel(key: String): String {
+    /** 취소 멱등키와 시작 시각 확보. 이미 있으면 그 값 */
+    fun startCancel(key: String, now: Instant): String {
         cancelIdempotencyKey?.let { return it }
 
         cancelIdempotencyKey = key
+        cancelRequestedAt = now
         return key
     }
 }

@@ -58,7 +58,7 @@ class CancelOrderService(
         }
 
         // 호출 전에 저장해야 재시도에 같은 키를 보낸다
-        val cancelKey = payment.startCancel(UUID.randomUUID().toString())
+        val cancelKey = payment.startCancel(UUID.randomUUID().toString(), Instant.now(clock))
         paymentRepository.save(payment)
 
         gateway.cancelPayment(orderNo, payment.amount, cancelKey)

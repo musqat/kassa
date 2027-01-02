@@ -12,6 +12,7 @@ import com.kassa.payment.gateway.FakePaymentGateway
 import com.kassa.payment.gateway.GatewayTimeoutException
 import com.kassa.payment.repository.PaymentRepository
 import com.kassa.payment.service.CancelOrderService
+import com.kassa.payment.service.PaymentResultChecker
 import com.kassa.support.IntegrationTest
 import com.kassa.user.domain.Role
 import com.kassa.user.domain.User
@@ -32,6 +33,7 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActionsDsl
 import org.springframework.test.web.servlet.patch
 import org.springframework.test.web.servlet.post
+import java.time.Duration
 import java.time.Instant
 
 // 회원의 결제 취소와 관리자의 배송 처리가 겹치는 경우
@@ -47,6 +49,7 @@ class CancelAndShipTest : IntegrationTest() {
     @Autowired private lateinit var passwordEncoder: PasswordEncoder
     @Autowired private lateinit var tokenIssuer: TokenIssuer
     @MockitoSpyBean private lateinit var gateway: FakePaymentGateway
+    @Autowired private lateinit var checker: PaymentResultChecker
     @Autowired private lateinit var cancelOrderService: CancelOrderService
 
     private lateinit var water: Product
@@ -165,6 +168,45 @@ class CancelAndShipTest : IntegrationTest() {
         assertThat(productRepository.findById(water.id!!).get().stock).isEqualTo(10)
     }
 
+    /** 대행사는 취소했는데 응답이 끊겨 주문이 결제 완료로 남은 상태 */
+    private fun cancelWithLostResponse(): String {
+        val orderNo = paidOrder()
+        doAnswer { call ->
+            call.callRealMethod()
+            throw GatewayTimeoutException("응답이 없습니다")
+        }.`when`(gateway).cancelPayment(anyString(), anyLong(), anyString())
+        cancel(orderNo).andExpect { status { isServiceUnavailable() } }
+        doCallRealMethod().`when`(gateway).cancelPayment(anyString(), anyLong(), anyString())
+
+        return orderNo
+    }
+
+    @Test
+    fun `응답이 끊긴 취소는 스케줄러가 같은 키로 다시 걸어 주문을 취소로 닫는다`() {
+        val orderNo = cancelWithLostResponse()
+        val key = paymentOf(orderNo).cancelIdempotencyKey
+
+        val finished = checker.finishCancels(Duration.ZERO)
+
+        assertThat(finished).isEqualTo(1)
+        assertThat(orderOf(orderNo).status).isEqualTo(OrderStatus.CANCELED)
+        assertThat(paymentOf(orderNo).status).isEqualTo(PaymentStatus.CANCELED)
+        assertThat(paymentOf(orderNo).cancelIdempotencyKey).isEqualTo(key)
+        assertThat(productRepository.findById(water.id!!).get().stock).isEqualTo(10)
+    }
+
+    @Test
+    fun `방금 시작한 취소와 취소를 시작하지 않은 주문은 스케줄러가 건드리지 않는다`() {
+        val canceling = cancelWithLostResponse()
+        val paid = paidOrder()
+
+        assertThat(checker.finishCancels(Duration.ofMinutes(3))).isEqualTo(0)
+        assertThat(orderOf(canceling).status).isEqualTo(OrderStatus.PAID)
+
+        assertThat(checker.finishCancels(Duration.ZERO)).isEqualTo(1)
+        assertThat(orderOf(paid).status).isEqualTo(OrderStatus.PAID)
+    }
+
     @Test
     fun `배송 처리된 주문의 취소는 대행사를 부르기 전에 409 ORDER_003 이다`() {
         val orderNo = paidOrder()
@@ -197,5 +239,15 @@ class CancelAndShipTest : IntegrationTest() {
         }
 
         assertThat(orderOf(orderNo).status).isEqualTo(OrderStatus.PAID)
+    }
+
+    @Test
+    fun `결제가 취소되고 닫히지 않은 주문은 스케줄러가 취소로 닫고 재고를 되돌린다`() {
+        val orderNo = refundedButNotClosed()
+
+        assertThat(checker.finishCancels(Duration.ZERO)).isEqualTo(1)
+
+        assertThat(orderOf(orderNo).status).isEqualTo(OrderStatus.CANCELED)
+        assertThat(productRepository.findById(water.id!!).get().stock).isEqualTo(10)
     }
 }

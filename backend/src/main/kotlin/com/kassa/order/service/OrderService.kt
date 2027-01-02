@@ -101,7 +101,7 @@ class OrderService(
         }
 
         paymentRepository.findByOrderIdAndStatus(order.id!!, PaymentStatus.PAID)
-            ?.startCancel(UUID.randomUUID().toString())
+            ?.startCancel(UUID.randomUUID().toString(), Instant.now(clock))
     }
 
     // 주문을 CANCELED 로 닫고 재고를 되돌린다. 대행사 취소는 부르는 쪽이 이미 끝냈다

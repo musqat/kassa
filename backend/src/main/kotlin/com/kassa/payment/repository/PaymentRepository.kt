@@ -50,6 +50,15 @@ interface PaymentRepository : JpaRepository<Payment, Long> {
         limit: Limit,
     ): List<Payment>
 
+    // 취소를 시작한 지 오래됐는데 주문이 그 상태로 남은 결제. 주문도 같이 읽음
+    @EntityGraph(attributePaths = ["order"])
+    fun findAllByStatusInAndOrderStatusAndCancelRequestedAtBeforeOrderByIdAsc(
+        statuses: Collection<PaymentStatus>,
+        orderStatus: OrderStatus,
+        cutoff: Instant,
+        limit: Limit,
+    ): List<Payment>
+
     // 결과를 모르는 결제. 다른 워커가 잡은 행은 건너뛴다
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @QueryHints(QueryHint(name = "jakarta.persistence.lock.timeout", value = "-2"))

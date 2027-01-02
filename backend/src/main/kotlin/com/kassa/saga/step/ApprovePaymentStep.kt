@@ -148,7 +148,7 @@ class ApprovePaymentStep(
         val payment = paymentRepository.findByOrderIdAndStatus(order.id!!, PaymentStatus.PAID) ?: return
 
         // 호출 전에 저장해야 재시도에 같은 키를 보낸다
-        val cancelKey = payment.startCancel(UUID.randomUUID().toString())
+        val cancelKey = payment.startCancel(UUID.randomUUID().toString(), now)
         paymentRepository.save(payment)
 
         gateway.cancelPayment(context.orderNo, payment.amount, cancelKey)
