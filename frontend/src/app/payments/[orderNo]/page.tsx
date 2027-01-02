@@ -5,6 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import {
   ApiError,
+  confirmErrorMessage,
   confirmPayment,
   getOrder,
   resetFakeGateway,
@@ -87,7 +88,7 @@ export default function PaymentPage() {
       await confirmPayment(orderNo);
       router.push(`/orders/${orderNo}`);
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : "결제에 실패했습니다");
+      setError(confirmErrorMessage(e));
       if (e instanceof ApiError && CLOSED_CODES.includes(e.code ?? "")) {
         setClosed(true);
       }

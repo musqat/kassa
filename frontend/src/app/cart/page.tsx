@@ -68,7 +68,11 @@ export default function CartPage() {
 
   async function remove(itemId: number) {
     setError(null);
-    await removeCartItem(itemId).catch(() => undefined);
+    await removeCartItem(itemId).catch((e) => {
+      // 이미 없는 줄은 뺀 것과 같음
+      if (e instanceof ApiError && e.status === 404) return;
+      setError(e instanceof ApiError ? e.message : "빼기에 실패했습니다");
+    });
     await load();
   }
 

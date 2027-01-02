@@ -162,7 +162,7 @@ async function request<T>(path: string, options: Options = {}): Promise<T> {
     res.status,
     problem?.code,
     problem?.requestId,
-    problem?.detail ?? res.statusText,
+    problem?.detail ?? "잠시 뒤 다시 시도해 주세요",
   );
 }
 
@@ -293,6 +293,13 @@ export function confirmPayment(
     body: { orderNo, approvalToken },
     auth: true,
   });
+}
+
+// 승인 요청의 오류 안내. 응답이 없거나 서버 오류면 승인됐는지 알 수 없음
+export function confirmErrorMessage(e: unknown): string {
+  return e instanceof ApiError && e.status < 500
+    ? e.message
+    : "결제 결과를 확인하지 못했습니다. 주문 내역에서 결제 상태를 확인해 주세요";
 }
 
 // 아래 셋은 가짜 게이트웨이 스위치다. 로컬에서만 열려 있다

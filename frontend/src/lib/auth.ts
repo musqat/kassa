@@ -24,12 +24,8 @@ export function getToken(): string | null {
     return null;
   }
 
-  if (Number(expiresAt) <= Date.now()) {
-    clearToken();
-    return null;
-  }
-
-  return token;
+  // 그리는 중에도 부르는 함수라 여기서 지우지 않음
+  return Number(expiresAt) > Date.now() ? token : null;
 }
 
 export function clearToken(): void {
