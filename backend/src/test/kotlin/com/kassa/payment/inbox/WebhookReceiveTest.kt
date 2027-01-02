@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActionsDsl
 import org.springframework.test.web.servlet.post
@@ -19,6 +20,9 @@ class WebhookReceiveTest : IntegrationTest() {
 
     @Autowired
     private lateinit var inboxRepository: WebhookInboxRepository
+
+    @Autowired
+    private lateinit var jdbcTemplate: JdbcTemplate
 
     private val body = """{"paymentId":"20260928-ABCD1234","status":"DONE"}"""
 
@@ -40,6 +44,14 @@ class WebhookReceiveTest : IntegrationTest() {
         assertThat(saved.status).isEqualTo(InboxStatus.RECEIVED)
         assertThat(saved.payload).isEqualTo(body)
         assertThat(saved.attemptCount).isEqualTo(0)
+    }
+
+    @Test
+    fun `웹훅 본문은 암호문으로 저장된다`() {
+        send("evt-enc")
+
+        val stored = jdbcTemplate.queryForObject("select payload from webhook_inbox", String::class.java)
+        assertThat(stored).doesNotContain("20260928-ABCD1234", "DONE")
     }
 
     @Test

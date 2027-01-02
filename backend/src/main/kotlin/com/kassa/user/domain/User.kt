@@ -1,6 +1,8 @@
 package com.kassa.user.domain
 
+import com.kassa.common.crypto.PersonalDataCipher
 import jakarta.persistence.Column
+import jakarta.persistence.Convert
 import jakarta.persistence.Entity
 import jakarta.persistence.EnumType
 import jakarta.persistence.Enumerated
@@ -34,6 +36,7 @@ class User(
     var passwordHash: String = passwordHash
         protected set
 
+    @Convert(converter = PersonalDataCipher::class)
     var name: String = name
         protected set
 

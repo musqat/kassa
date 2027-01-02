@@ -28,6 +28,6 @@ data class SignupRequest(
     @field:Size(max = 50)
     val name: String,
 ) {
-    // 비밀번호는 가린다
-    override fun toString() = "SignupRequest(loginId=$loginId, email=$email, password=***, name=$name)"
+    // 비밀번호와 이름은 로그에 남기지 않음
+    override fun toString() = "SignupRequest(loginId=$loginId, email=$email, password=***, name=***)"
 }

@@ -7,6 +7,8 @@ import com.kassa.support.FakeEmailSender
 import com.kassa.support.IntegrationTest
 import com.kassa.support.MutableClock
 import com.kassa.support.MutableClockConfig
+import com.kassa.user.dto.ChangeNameRequest
+import com.kassa.user.dto.SignupRequest
 import com.kassa.user.repository.EmailTokenRepository
 import com.kassa.user.repository.UserRepository
 import org.assertj.core.api.Assertions.assertThat
@@ -16,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.context.annotation.Import
 import org.springframework.http.MediaType
+import org.springframework.jdbc.core.JdbcTemplate
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.ResultActionsDsl
 import org.springframework.test.web.servlet.get
@@ -44,6 +47,9 @@ class ProfileTest : IntegrationTest() {
 
     @Autowired
     private lateinit var userRepository: UserRepository
+
+    @Autowired
+    private lateinit var jdbcTemplate: JdbcTemplate
 
     @Autowired
     private lateinit var mailSender: FakeEmailSender
@@ -247,4 +253,27 @@ class ProfileTest : IntegrationTest() {
             jsonPath("$.code") { value("USER_007") }
         }
     }
+
+    @Test
+    fun `회원 이름은 암호문으로 저장된다`() {
+        signUpAndVerify()
+        val token = loginToken()
+        assertThat(storedName()).doesNotContain("홍길동")
+
+        changeName("김철수", token).andExpect { status { isNoContent() } }
+
+        assertThat(storedName()).doesNotContain("김철수")
+        me(token).andExpect { jsonPath("$.name") { value("김철수") } }
+    }
+
+    @Test
+    fun `가입과 이름 변경 요청을 문자열로 찍어도 이름이 나오지 않는다`() {
+        val signup = SignupRequest("hong01", "a@example.com", "password1", "홍길동")
+        val change = ChangeNameRequest("홍길동")
+
+        assertThat("$signup $change").doesNotContain("홍길동")
+    }
+
+    private fun storedName(): String =
+        jdbcTemplate.queryForObject("select name from users where login_id = 'hong01'", String::class.java)!!
 }

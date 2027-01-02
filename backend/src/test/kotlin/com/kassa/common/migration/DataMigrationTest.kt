@@ -41,6 +41,9 @@ class DataMigrationTest : IntegrationTest() {
             """,
             LONG_ADDRESS,
         )
+        jdbcTemplate.update(
+            "insert into $SCHEMA.webhook_inbox (event_id, payload, headers, status) values ('evt-1', '$PAYLOAD', '{}', 'DONE')",
+        )
     }
 
     @AfterEach
@@ -66,6 +69,16 @@ class DataMigrationTest : IntegrationTest() {
         assertThat(cipher.decrypt(address["addr2"] as String)).isEqualTo("10층")
     }
 
+    @Test
+    fun `평문으로 저장된 회원 이름과 웹훅 본문이 암호문으로 바뀐다`() {
+        migrateTo("16")
+
+        val name = jdbcTemplate.queryForObject("select name from $SCHEMA.users", String::class.java)!!
+        val payload = jdbcTemplate.queryForObject("select payload from $SCHEMA.webhook_inbox", String::class.java)!!
+        assertThat(cipher.decrypt(name)).isEqualTo("홍길동")
+        assertThat(cipher.decrypt(payload)).isEqualTo(PAYLOAD)
+    }
+
     private fun migrateTo(version: String) {
         Flyway.configure()
             .dataSource(dataSource)
@@ -82,5 +95,6 @@ class DataMigrationTest : IntegrationTest() {
         // 한 묶음(500)을 넘는 수
         const val ORDERS = 501
         val LONG_ADDRESS = "가".repeat(200)
+        const val PAYLOAD = """{"data":{"orderId":"ORDER-1"}}"""
     }
 }
