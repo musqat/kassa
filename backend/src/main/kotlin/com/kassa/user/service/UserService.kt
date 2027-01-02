@@ -28,7 +28,7 @@ class UserService(
     private val clock: Clock,
 ) {
 
-    /** 인증된 회원의 이메일·아이디면 409. 미인증 회원이 쥔 이메일·아이디는 풀어 준다 */
+    /** 인증된 회원의 이메일·아이디면 409. 미인증 회원이 쥔 이메일·아이디는 풀어 준다. 방금 인증 메일을 보낸 이메일이면 429 */
     @Transactional
     fun signUp(request: SignupRequest) {
         val now = Instant.now(clock)
@@ -58,7 +58,13 @@ class UserService(
         } else {
             existing.overwriteSignup(request.loginId, passwordHash, request.name)
             save(existing)
-            emailVerificationService.sendVerification(existing, now)
+            // 새 메일을 못 보내면 가입 전체를 되돌림. 먼저 보낸 링크는 그때의 아이디로만 열림
+            if (!emailVerificationService.sendVerification(existing, now)) {
+                throw BusinessException(
+                    ErrorCode.TOO_MANY_REQUESTS,
+                    "이 이메일로 인증 메일을 보낸 지 얼마 안 됐습니다. 잠시 뒤 다시 가입해 주세요",
+                )
+            }
         }
     }
 

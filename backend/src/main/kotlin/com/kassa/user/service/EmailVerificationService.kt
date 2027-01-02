@@ -18,14 +18,15 @@ class EmailVerificationService(
     private val clock: Clock,
 ) {
 
-    /** 발송 제한에 걸리면 보내지 않는다. 가입과 재전송이 같이 쓴다 */
+    // 인증 메일 발송. 리턴은 보냈는지 여부, 발송 제한에 걸리면 false
     @Transactional
-    fun sendVerification(user: User, now: Instant) {
-        if (emailTokenService.isRateLimited(user.id!!, EmailTokenPurpose.VERIFY_EMAIL, now)) return
+    fun sendVerification(user: User, now: Instant): Boolean {
+        if (emailTokenService.isRateLimited(user.id!!, EmailTokenPurpose.VERIFY_EMAIL, now)) return false
 
         val rawToken = emailTokenService.issue(user.id!!, EmailTokenPurpose.VERIFY_EMAIL, now)
 
-        accountMailer.sendVerification(user.email, rawToken)
+        accountMailer.sendVerification(user.email, user.loginId, rawToken)
+        return true
     }
 
     /** 응답은 항상 같다. 미인증 회원에게만 보낸다 */
