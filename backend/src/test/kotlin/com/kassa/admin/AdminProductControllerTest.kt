@@ -158,6 +158,16 @@ class AdminProductControllerTest : IntegrationTest() {
     }
 
     @Test
+    fun `이름에 NUL 문자가 있으면 400`() {
+        create(
+            """{"categoryId": ${category.id}, "name": "탄산수\u0000", "price": 1200, "stock": 10}""",
+        ).andExpect {
+            status { isBadRequest() }
+            jsonPath("$.code") { value("COMMON_001") }
+        }
+    }
+
+    @Test
     fun `상품을 수정하면 값이 바뀐다`() {
         mockMvc.patch("/api/admin/products/${water.id}") {
             header("Authorization", "Bearer $adminToken")
