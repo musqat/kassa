@@ -44,3 +44,22 @@ test("담은 뒤 판매가 끝나면 장바구니에 표시되고 결제에서 �
 
   await expect(page.getByText("판매가 끝난 상품이라 결제에서 빠집니다")).toBeVisible();
 });
+
+test("수량 버튼을 잇달아 누르면 누른 만큼 늘어난다", async ({ page }) => {
+  const name = await createProduct(5);
+  await addToCart(page, name, 1);
+  // 저장이 끝나기 전에 두 번째 클릭이 닿는 상황
+  await page.route("**/api/cart/items/*", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await route.continue();
+  });
+  await page.goto("/cart");
+
+  const row = page.locator("li", { hasText: name });
+  await row.getByRole("button", { name: "+" }).dblclick();
+
+  await expect(row.getByText("3", { exact: true })).toBeVisible();
+  // 줄 금액은 저장된 수량으로 서버가 계산한 값
+  await expect(row.getByText("4,500원")).toBeVisible();
+  await endSale(name);
+});
