@@ -94,13 +94,18 @@ export type ConfirmPaymentResult = {
 // 가짜 게이트웨이가 다음 승인을 어떻게 끝낼지
 export type FakeOutcome = "SUCCESS" | "FAIL" | "TIMEOUT";
 
-export type PlaceOrderInput = {
+// 배송지. 주문과 기본 배송지가 같은 모양
+export type Address = {
   receiver: string;
   phone: string;
   zipcode: string;
   addr1: string;
-  addr2?: string;
-  saveAddress?: boolean;
+  addr2: string | null;
+};
+
+export type PlaceOrderInput = Address & {
+  // 기본 배송지로도 저장
+  saveAddress: boolean;
 };
 
 // 백엔드 ProblemDetail 에서 쓰는 필드
@@ -123,7 +128,7 @@ export class ApiError extends Error {
 }
 
 type Options = {
-  method?: "GET" | "POST" | "PATCH" | "DELETE";
+  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
   // 토큰이 필요한 요청. 서버 컴포넌트에서는 못 쓴다
   auth?: boolean;
@@ -241,6 +246,19 @@ export function changePassword(currentPassword: string, newPassword: string): Pr
 
 export function withdraw(password: string): Promise<void> {
   return request<void>("/api/users/me", { method: "DELETE", body: { password }, auth: true });
+}
+
+// 저장한 기본 배송지. 없으면 undefined
+export function getAddress(): Promise<Address | undefined> {
+  return request<Address | undefined>("/api/users/me/address", { auth: true });
+}
+
+export function saveAddress(input: Address): Promise<void> {
+  return request<void>("/api/users/me/address", { method: "PUT", body: input, auth: true });
+}
+
+export function deleteAddress(): Promise<void> {
+  return request<void>("/api/users/me/address", { method: "DELETE", auth: true });
 }
 
 export function getCart(): Promise<Cart> {
