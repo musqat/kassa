@@ -127,6 +127,32 @@ export class ApiError extends Error {
   }
 }
 
+// 입력 오류 안내에 쓰는 칸 이름
+const FIELD_LABELS: Record<string, string> = {
+  loginId: "아이디",
+  email: "이메일",
+  password: "비밀번호",
+  currentPassword: "지금 비밀번호",
+  newPassword: "새 비밀번호",
+  name: "이름",
+  receiver: "받는 사람",
+  phone: "연락처",
+  zipcode: "우편번호",
+  addr1: "주소",
+  addr2: "상세 주소",
+  quantity: "수량",
+  price: "가격",
+  stock: "재고",
+  thumbnailUrl: "이미지 주소",
+};
+
+// "phone: 형식이 아닙니다" 를 "연락처: 형식이 아닙니다" 로 바꿈
+function withFieldLabels(detail: string): string {
+  return detail.replace(/([a-zA-Z0-9]+): /g, (all, field) =>
+    Object.hasOwn(FIELD_LABELS, field) ? `${FIELD_LABELS[field]}: ` : all,
+  );
+}
+
 type Options = {
   method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   body?: unknown;
@@ -167,7 +193,7 @@ async function request<T>(path: string, options: Options = {}): Promise<T> {
     res.status,
     problem?.code,
     problem?.requestId,
-    problem?.detail ?? "잠시 뒤 다시 시도해 주세요",
+    problem?.detail ? withFieldLabels(problem.detail) : "잠시 뒤 다시 시도해 주세요",
   );
 }
 

@@ -1,8 +1,8 @@
 import { expect, type Page } from "@playwright/test";
 import { API_BASE_URL } from "./env";
 
-/** 상품을 담고 주문서를 채워 결제 화면까지 간다. 주문번호를 리턴한다 */
-export async function orderFirstProduct(page: Page, productName: string): Promise<string> {
+/** 상품을 담고 주문서를 연다 */
+export async function openCheckout(page: Page, productName: string) {
   await page.goto("/");
   await page.getByRole("link", { name: new RegExp(productName) }).click();
   await page.getByRole("button", { name: "장바구니 담기" }).click();
@@ -10,6 +10,11 @@ export async function orderFirstProduct(page: Page, productName: string): Promis
 
   await page.goto("/cart");
   await page.getByRole("link", { name: "주문하기" }).click();
+}
+
+/** 상품을 담고 주문서를 채워 결제 화면까지 간다. 주문번호를 리턴한다 */
+export async function orderFirstProduct(page: Page, productName: string): Promise<string> {
+  await openCheckout(page, productName);
 
   await page.getByLabel("받는 사람").fill("홍길동");
   await page.getByLabel("연락처").fill("010-1234-5678");

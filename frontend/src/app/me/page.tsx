@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { AddressSection } from "@/app/me/AddressSection";
 import { Field, FormError, SubmitButton } from "@/components/form/Field";
 import { ApiError, changeName, changePassword, getMe, withdraw, type User } from "@/lib/api";
 import { clearToken } from "@/lib/auth";
@@ -48,6 +49,7 @@ export default function MyPage() {
       </section>
 
       <NameSection name={user.name} onChanged={(name) => setUser({ ...user, name })} />
+      <AddressSection />
       <PasswordSection />
       <WithdrawSection />
     </main>
@@ -172,7 +174,8 @@ function WithdrawSection() {
     >
       <h2 className="text-sm font-bold">탈퇴</h2>
       <p className="text-muted text-xs leading-relaxed">
-        탈퇴하면 장바구니가 비워지고 계정 정보가 지워집니다. 같은 아이디로 다시 가입할 수 있습니다.
+        탈퇴하면 장바구니가 비워지고 계정 정보와 배송지가 지워집니다. 같은 아이디로 다시 가입할 수
+        있습니다.
       </p>
       <Field
         label="비밀번호"

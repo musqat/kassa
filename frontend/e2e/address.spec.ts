@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { logIn, newAccount, signUpAndVerify } from "./helpers/account";
-import { orderFirstProduct, resetGateway } from "./helpers/shop";
+import { openCheckout, orderFirstProduct, resetGateway } from "./helpers/shop";
 
 const PRODUCT = "생수 2L 6입";
 
@@ -55,4 +55,35 @@ test("기본 배송지를 불러오지 못해도 빈 칸으로 열어 주문할 
   const orderNo = await orderFirstProduct(page, PRODUCT);
 
   await expect(page).toHaveURL(new RegExp(`/payments/${orderNo}`));
+});
+
+test("내 정보에서 기본 배송지를 등록하고 고치고 지운다", async ({ page }) => {
+  await page.goto("/me");
+  await page.getByRole("button", { name: "배송지 등록" }).click();
+  await page.getByLabel("받는 사람").fill("김철수");
+  await page.getByLabel("연락처").fill("12345");
+  await page.getByLabel("우편번호").fill("48058");
+  await page.getByLabel("주소", { exact: true }).fill("부산 해운대구 센텀로 2");
+  await page.getByRole("button", { name: "배송지 저장" }).click();
+  await expect(page.getByText("연락처: 휴대폰 번호 형식이 아닙니다")).toBeVisible();
+
+  await page.getByLabel("연락처").fill("010-9999-8888");
+  await page.getByRole("button", { name: "배송지 저장" }).click();
+  await expect(page.getByText("김철수 · 010-9999-8888")).toBeVisible();
+
+  await page.getByRole("button", { name: "배송지 수정" }).click();
+  await page.getByLabel("상세 주소").fill("5층");
+  await page.getByRole("button", { name: "배송지 저장" }).click();
+  await expect(page.getByText("5층")).toBeVisible();
+
+  await openCheckout(page, PRODUCT);
+  await expect(page.getByLabel("받는 사람")).toHaveValue("김철수");
+  await expect(page.getByLabel("상세 주소")).toHaveValue("5층");
+
+  await page.goto("/me");
+  await page.getByRole("button", { name: "배송지 삭제" }).click();
+  await expect(page.getByText("등록하면 주문서에 채워집니다")).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByRole("button", { name: "배송지 등록" })).toBeVisible();
 });
