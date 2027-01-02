@@ -40,7 +40,7 @@ class UserController(
     private val signupRateLimiter: SignupRateLimiter,
 ) {
 
-    @Operation(summary = "회원가입", description = "인증 메일을 보낸다. 인증된 이메일·아이디면 409, 같은 IP 가 짧은 시간에 많이 가입하면 429")
+    @Operation(summary = "회원가입", description = "인증 메일을 보낸다. 인증된 이메일·아이디면 409, 같은 IP 가 짧은 시간에 많이 가입하거나 방금 인증 메일을 보낸 이메일이면 429")
     @PostMapping
     @ResponseStatus(HttpStatus.ACCEPTED)
     fun signUp(@Valid @RequestBody request: SignupRequest, httpRequest: HttpServletRequest) {

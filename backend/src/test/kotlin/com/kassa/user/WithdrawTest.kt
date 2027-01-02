@@ -176,6 +176,37 @@ class WithdrawTest : IntegrationTest() {
             jsonPath("$.code") { value("COMMON_001") }
         }
     }
+
+    @Test
+    fun `탈퇴한 회원의 이메일 자리는 이메일 형식이 아니라 다른 사람이 먼저 쓸 수 없다`() {
+        signUpAndVerify()
+        val id = userRepository.findByEmail(email)!!.id
+        signUp(loginId = "other01", to = "deleted-$id@invalid")
+        signUp(loginId = "other02", to = "deleted_$id").andExpect { status { isBadRequest() } }
+
+        withdraw(loginToken()).andExpect { status { isNoContent() } }
+
+        assertThat(userRepository.findById(id!!).get().email).isEqualTo("deleted_$id")
+    }
+
+    @Test
+    fun `탈퇴한 회원에게는 메일을 보내지 않는다`() {
+        signUpAndVerify()
+        val id = userRepository.findByEmail(email)!!.id
+        withdraw(loginToken())
+
+        listOf("deleted_$id", "deleted-$id@invalid").forEach { to ->
+            listOf("/api/auth/password-reset", "/api/auth/login-id/find").forEach { path ->
+                mockMvc.post(path) {
+                    contentType = MediaType.APPLICATION_JSON
+                    content = """{"email":"$to"}"""
+                }
+            }
+        }
+
+        assertThat(mailSender.sent).isEmpty()
+    }
+
     @Test
     fun `탈퇴하면 장바구니도 비워진다`() {
         signUpAndVerify()

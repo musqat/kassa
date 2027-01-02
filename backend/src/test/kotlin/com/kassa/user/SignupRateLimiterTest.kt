@@ -26,6 +26,29 @@ class SignupRateLimiterTest {
     }
 
     @Test
+    fun `IPv6 는 앞 64비트가 같으면 한 곳으로 센다`() {
+        (1..3).forEach { assertThat(limiter.tryAcquire("2001:db8:1:2::$it")).isTrue() }
+
+        assertThat(limiter.tryAcquire("2001:db8:1:2:aaaa:bbbb:cccc:dddd")).isFalse()
+        assertThat(limiter.tryAcquire("2001:db8:1:3::1")).isTrue()
+    }
+
+    @Test
+    fun `IPv6 로 감싼 IPv4 는 원래 IPv4 와 같이 센다`() {
+        repeat(3) { limiter.tryAcquire("1.1.1.1") }
+
+        assertThat(limiter.tryAcquire("::ffff:1.1.1.1")).isFalse()
+        assertThat(limiter.tryAcquire("::ffff:2.2.2.2")).isTrue()
+    }
+
+    @Test
+    fun `주소로 읽을 수 없는 값도 그대로 센다`() {
+        repeat(3) { assertThat(limiter.tryAcquire("a:b:c")).isTrue() }
+
+        assertThat(limiter.tryAcquire("a:b:c")).isFalse()
+    }
+
+    @Test
     fun `창이 지나면 다시 받는다`() {
         repeat(3) { limiter.tryAcquire("1.1.1.1") }
 

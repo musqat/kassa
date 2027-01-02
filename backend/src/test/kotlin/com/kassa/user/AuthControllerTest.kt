@@ -128,6 +128,22 @@ class AuthControllerTest : IntegrationTest() {
     }
 
     @Test
+    fun `저장할 수 없는 NUL 문자가 든 본문은 400`() {
+        login(loginId = "hong01\\u0000").andExpect {
+            status { isBadRequest() }
+            jsonPath("$.code") { value("COMMON_001") }
+        }
+        mockMvc.post("/api/payments/confirm") {
+            header("Authorization", "Bearer ${tokenIssuer.issue(user.id!!, user.role, Instant.now()).value}")
+            contentType = MediaType.APPLICATION_JSON
+            content = """{"orderNo":"20270101-\u0000"}"""
+        }.andExpect {
+            status { isBadRequest() }
+            jsonPath("$.code") { value("COMMON_001") }
+        }
+    }
+
+    @Test
     fun `5회째 틀리면 423 으로 잠긴다`() {
         repeat(4) { login(password = "wrong1234") }
         login(password = "wrong1234").andExpect {

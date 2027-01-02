@@ -133,7 +133,8 @@ class User(
     /** 행은 남기고 개인정보만 지운다 */
     fun withdraw(now: Instant) {
         loginId = "deleted_" + id!!
-        email = "deleted-" + id!! + "@invalid"
+        // 이메일 형식이 아니라 가입과 메일 요청에 쓸 수 없음
+        email = loginId
         name = "탈퇴회원"
         passwordHash = "!"
         deletedAt = now

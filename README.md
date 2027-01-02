@@ -174,9 +174,9 @@ kassa/
 
 ## 테스트
 
-백엔드 **392 개**, E2E **27 개**. 통합 테스트는 Testcontainers 로 PostgreSQL 17 을 띄운다.
+백엔드 **403 개**, E2E **27 개**. 통합 테스트는 Testcontainers 로 PostgreSQL 17 을 띄운다.
 
-커버리지는 JaCoCo 로 라인 **88%**, 분기 **77%** 다. `./gradlew test` 뒤 `backend/build/reports/jacoco/test/html` 에 리포트가 남는다.
+커버리지는 JaCoCo 로 라인 **88%**, 분기 **78%** 다. `./gradlew test` 뒤 `backend/build/reports/jacoco/test/html` 에 리포트가 남는다.
 
 실패 경로를 가짜 게이트웨이로 만든다. 승인 거절, 응답 없음, 금액 불일치, 취소 실패를 골라 둘 수 있어서
 보상과 복구가 도는지 테스트에서 확인한다.

@@ -34,15 +34,16 @@ class AccountMailer(
         )
     }
 
-    fun sendVerification(to: String, rawToken: String) {
+    fun sendVerification(to: String, loginId: String, rawToken: String) {
         emailSender.send(
             to = to,
             subject = "[Kassa] 이메일 인증",
             body = """
-                |아래 링크를 열면 가입이 끝납니다. 링크는 24시간 동안 쓸 수 있습니다.
+                |아래 링크를 열면 아이디 $loginId 의 가입이 끝납니다. 링크는 24시간 동안 쓸 수 있습니다.
                 |
                 |$frontendUrl/verify-email?token=$rawToken
                 |
+                |직접 만든 아이디가 아니면 링크를 열지 마세요.
             """.trimMargin(),
         )
     }

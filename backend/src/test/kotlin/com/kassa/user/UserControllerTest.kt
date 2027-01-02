@@ -67,6 +67,11 @@ class UserControllerTest : IntegrationTest() {
         confirm(mailSender.lastTokenTo(email))
     }
 
+    private fun login(loginId: String, password: String): ResultActionsDsl = mockMvc.post("/api/auth/login") {
+        contentType = MediaType.APPLICATION_JSON
+        content = """{"loginId":"$loginId","password":"$password"}"""
+    }
+
     private fun signUp(
         loginId: String = "hong01",
         email: String = "a@example.com",
@@ -196,6 +201,42 @@ class UserControllerTest : IntegrationTest() {
         confirm(mailSender.lastTokenTo("a@example.com")).andExpect {
             status { isNoContent() }
         }
+    }
+
+    @Test
+    fun `인증 메일을 보낸 지 1분이 안 된 이메일로 다시 가입하면 429 이고 링크는 처음 아이디로 열린다`() {
+        signUp()
+
+        signUp(loginId = "other01", password = "other1234").andExpect {
+            status { isTooManyRequests() }
+            jsonPath("$.code") { value("COMMON_002") }
+        }
+        confirm(mailSender.lastTokenTo("a@example.com")).andExpect {
+            status { isNoContent() }
+        }
+
+        assertThat(userRepository.findByEmail("a@example.com")!!.loginId).isEqualTo("hong01")
+        login("hong01", "abcd1234").andExpect { status { isOk() } }
+        login("other01", "other1234").andExpect { status { isUnauthorized() } }
+    }
+
+    @Test
+    fun `1시간에 다섯 번 메일을 보낸 이메일로 다시 가입하면 429 이고 마지막 메일의 아이디가 남는다`() {
+        (1..5).forEach {
+            signUp(loginId = "hong0$it").andExpect { status { isAccepted() } }
+            clock.advance(Duration.ofMinutes(1))
+        }
+
+        signUp(loginId = "other01").andExpect { status { isTooManyRequests() } }
+
+        assertThat(userRepository.findByEmail("a@example.com")!!.loginId).isEqualTo("hong05")
+    }
+
+    @Test
+    fun `인증 메일에 가입한 아이디가 들어 있다`() {
+        signUp()
+
+        assertThat(mailSender.sent.single().body).contains("hong01")
     }
 
     @Test

@@ -102,6 +102,21 @@ class DataMigrationTest : IntegrationTest() {
         assertThat(cipher.decrypt(left)).isEqualTo("지금 주소")
     }
 
+    @Test
+    fun `탈퇴한 회원의 이메일만 이메일 형식이 아닌 값으로 바뀐다`() {
+        jdbcTemplate.update(
+            """
+            insert into $SCHEMA.users (login_id, email, password_hash, name, deleted_at)
+            values ('deleted_2', 'deleted-2@invalid', '!', '탈퇴회원', now())
+            """,
+        )
+
+        migrateTo("18")
+
+        val emails = jdbcTemplate.queryForList("select email from $SCHEMA.users order by id", String::class.java)
+        assertThat(emails).containsExactly("a@example.com", "deleted_2")
+    }
+
     private fun migrateTo(version: String) {
         Flyway.configure()
             .dataSource(dataSource)
